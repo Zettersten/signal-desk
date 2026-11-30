@@ -208,6 +208,27 @@ svg {
   min-height: 76px;
   padding: 0 9px;
 }
+.brand-lockup {
+  min-width: 0;
+}
+.brand-lockup img {
+  display: block;
+  width: min(150px, 100%);
+  height: auto;
+  margin-bottom: 4px;
+}
+.mini .brand-lockup img {
+  width: 132px;
+}
+.brand-lockup .wordmark-light {
+  display: none;
+}
+[data-theme='light'] .brand-lockup .wordmark-dark {
+  display: none;
+}
+[data-theme='light'] .brand-lockup .wordmark-light {
+  display: block;
+}
 .brand-icon {
   display: grid;
   place-items: center;

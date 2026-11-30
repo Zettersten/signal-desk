@@ -49,7 +49,8 @@ import { AnalysisPreview } from './AnalysisPreview'
 import { useLocal, type RecordNotes as Notes } from './local'
 import { EntityMark, Profiles } from './library/Profiles'
 import { Scrapbook } from './library/Readers'
-import brand from '../assets/hawkeye-icon.png'
+import wordmark from '../assets/signal-desk-wordmark.png'
+import lightWordmark from '../assets/signal-desk-wordmark-light.png'
 import {
   copyText,
   closeDesktopWindow,
@@ -562,11 +563,9 @@ export function App() {
     return (
       <section className="mini">
         <header>
-          <span className="brand-icon">
-            <img src={brand} alt="" />
-          </span>
-          <div>
-            <strong>Signal Desk</strong>
+          <div className="brand-lockup">
+            <img className="wordmark-dark" src={wordmark} alt="Signal Desk" />
+            <img className="wordmark-light" src={lightWordmark} alt="Signal Desk" />
             <span>Competitive inbox</span>
           </div>
           <button
@@ -668,11 +667,9 @@ export function App() {
       <div className="mac-title-drag" data-tauri-drag-region aria-hidden="true" />
       <aside id="workspace-sidebar" className={`rail ${railOpen ? 'rail-open' : ''}`}>
         <div className="brand" data-tauri-drag-region>
-          <span className="brand-icon">
-            <img src={brand} alt="" />
-          </span>
-          <div>
-            <strong>Signal Desk</strong>
+          <div className="brand-lockup">
+            <img className="wordmark-dark" src={wordmark} alt="Signal Desk" />
+            <img className="wordmark-light" src={lightWordmark} alt="Signal Desk" />
             <span>HawkEye 360</span>
           </div>
         </div>
