@@ -16,7 +16,7 @@ $metadata = Join-Path $tools 'metadata.json'
   CodeSigningAccountName = $env:ARTIFACT_SIGNING_ACCOUNT
   CertificateProfileName = $env:ARTIFACT_SIGNING_PROFILE
   CorrelationId = "signal-desk-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-  ExcludeCredentials = @('EnvironmentCredential','WorkloadIdentityCredential','ManagedIdentityCredential','SharedTokenCacheCredential','VisualStudioCredential','VisualStudioCodeCredential','AzurePowerShellCredential','AzureDeveloperCliCredential','InteractiveBrowserCredential','BrokerCredential')
+  ExcludeCredentials = @('EnvironmentCredential','WorkloadIdentityCredential','ManagedIdentityCredential','SharedTokenCacheCredential','VisualStudioCredential','VisualStudioCodeCredential','AzurePowerShellCredential','AzureDeveloperCliCredential','InteractiveBrowserCredential')
 } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $metadata
 @("SIGNAL_SIGNTOOL=$signtool", "SIGNAL_SIGNING_DLIB=$dlib", "SIGNAL_SIGNING_METADATA=$metadata") | Add-Content -Encoding utf8 $env:GITHUB_ENV
 $config = @{ bundle = @{ windows = @{ signCommand = @{ cmd = 'pwsh'; args = @('-NoProfile','-NonInteractive','-File', (Join-Path $env:GITHUB_WORKSPACE 'scripts/windows-sign.ps1'), '%1') } } } }
