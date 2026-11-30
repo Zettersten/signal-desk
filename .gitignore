@@ -4,6 +4,7 @@ target/
 src-tauri/gen/
 src-tauri/binaries/
 src-tauri/.updater-release.json
+src-tauri/.windows-signing.json
 src-tauri/.linux-worker.json
 src-tauri/.macos-signing.json
 staged/
