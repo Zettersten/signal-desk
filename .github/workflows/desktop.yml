@@ -101,6 +101,10 @@ jobs:
           else
             args+=(--config src-tauri/with-research.json)
           fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            node scripts/release.mjs macos-config src-tauri/.macos-signing.json
+            args+=(--config src-tauri/.macos-signing.json)
+          fi
           stage=()
           if [ "$SIGNED_RELEASE" = true ]; then
             node scripts/release.mjs config src-tauri/.updater-release.json
@@ -138,6 +142,8 @@ jobs:
       - name: Smoke-test the macOS app bundle
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          SIGNED_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
           images=(staged/*.dmg)
           test "${#images[@]}" -eq 1 && test -f "${images[0]}"
@@ -146,6 +152,22 @@ jobs:
           hdiutil attach "${images[0]}" -readonly -nobrowse -mountpoint "$qa/mount"
           trap 'hdiutil detach "$qa/mount" >/dev/null' EXIT
           ditto "$qa/mount/Signal Desk.app" "$qa/Signal Desk.app"
+          codesign --verify --deep --strict --verbose=2 "$qa/Signal Desk.app"
+          if [ "$SIGNED_RELEASE" = true ]; then
+            xcrun stapler validate "$qa/Signal Desk.app"
+            spctl --assess --type execute --verbose=4 "$qa/Signal Desk.app"
+            archives=(staged/*.app.tar.gz)
+            test "${#archives[@]}" -eq 1
+            mkdir "$qa/update"
+            tar -xzf "${archives[0]}" -C "$qa/update"
+            codesign --verify --deep --strict --verbose=2 "$qa/update/Signal Desk.app"
+            xcrun stapler validate "$qa/update/Signal Desk.app"
+            spctl --assess --type execute --verbose=4 "$qa/update/Signal Desk.app"
+          fi
+          worker="$qa/Signal Desk.app/Contents/MacOS/signal-research"
+          codesign --verify --strict --verbose=2 "$worker"
+          "$worker" --self-test
+          bun research/smoke.ts "$worker"
           executable="$qa/Signal Desk.app/Contents/MacOS/signal-desk"
           python3 -c 'import subprocess, sys; subprocess.run([sys.argv[1], "--startup-smoke"], timeout=60, check=True)' "$executable"
       - name: Smoke-test the installed Windows app

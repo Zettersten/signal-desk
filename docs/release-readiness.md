@@ -27,6 +27,12 @@
 
 5. Set up Apple Developer ID signing and notarization using the workflow’s `APPLE_*` secrets. Add an approved Windows Authenticode signing step. Deploy only from a trusted, auditable builder. Confirm installers and updater payloads are signed on the target platform; Tauri updater signatures alone do not satisfy Gatekeeper or Windows trust policy.
 
+   macOS tagged builds require all six secrets: `APPLE_CERTIFICATE` (base64-encoded `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` (`Developer ID Application: …`), `APPLE_ID`, `APPLE_PASSWORD` (app-specific password), and `APPLE_TEAM_ID`. Missing credentials stop the build instead of producing an unsigned release. Branch evaluation builds use an ad-hoc signature to seal the app and its embedded worker; they are not notarized and may still require approval in macOS Privacy & Security.
+
+   CI checks the signature of the app copied from the finished DMG, then tests the signed worker and desktop executable. Tagged builds additionally require a valid stapled notarization ticket and Gatekeeper acceptance for both the DMG's app and the updater archive's app. `Entitlements.plist` enables the embedded Bun worker's JavaScript JIT under hardened runtime.
+
+   If macOS says an older download is “damaged”, check `codesign --verify --deep --strict --verbose=2 "/path/to/Signal Desk.app"`. Version 0.2.1 evaluation bundles could retain only the linker's incomplete ad-hoc signature and an invalid worker signature. Distribute a newly built, Developer ID-signed and notarized release to resolve browser-download trust checks.
+
 6. Version the release in `package.json` (and refresh the npm lockfile), push the matching stable `vX.Y.Z` tag, and review the resulting draft. It should contain five user installers, both macOS updater archives, five updater signatures and `latest.json`. Make the approved stable release the GitHub **latest** release. Upload all assets before publication; drafts are not visible to installed clients.
 
 ## Acceptance tests before inviting users

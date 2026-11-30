@@ -73,7 +73,7 @@ Push `main` or dispatch **Desktop evaluation and release** for evaluation artifa
 | Windows 11, x64 | Run the current-user NSIS installer. The OS should already have Evergreen WebView2; the installer does not install a system runtime. | Notification-area inbox with native acrylic where supported. |
 | Ubuntu 26.04, x64 and arm64 | Mark the AppImage executable and run it as your user. If FUSE is unavailable, run with `--appimage-extract-and-run`. | Requires a usable StatusNotifier/AppIndicator host for reopening from the tray. Linux uses a solid surface and a menu entry to show the inbox. |
 
-Operating-system policies can block unsigned evaluation bundles. Configure the workflow’s Apple Developer ID and notarization secrets for distribution; Windows artifacts are unsigned until a trusted signing pipeline is configured. No machine-wide installer, elevation or background service is bundled.
+macOS evaluation bundles are ad-hoc signed and may require approval in Privacy & Security. Tagged macOS releases require Apple Developer ID signing and notarization credentials, and CI verifies the finished bundles with Gatekeeper. Windows artifacts are unsigned until a trusted signing pipeline is configured. No machine-wide installer, elevation or background service is bundled.
 
 ### Automatic updates
 

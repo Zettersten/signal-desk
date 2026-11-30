@@ -44,6 +44,9 @@
     "active": true,
     "category": "Business",
     "shortDescription": "Competitive intelligence for HawkEye 360",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

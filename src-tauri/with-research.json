@@ -1,1 +1,6 @@
-{ "bundle": { "externalBin": ["binaries/signal-research"] } }
+{
+  "bundle": {
+    "externalBin": ["binaries/signal-research"],
+    "macOS": { "entitlements": "Entitlements.plist" }
+  }
+}

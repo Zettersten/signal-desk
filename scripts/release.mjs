@@ -12,6 +12,31 @@ export const targets = {
 
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const repoPattern = /^[a-z\d][a-z\d-]*\/[a-z\d][a-z\d_.-]*$/i
+export function macosConfig(signed, env = process.env) {
+  if (signed) {
+    const required = [
+      'APPLE_CERTIFICATE',
+      'APPLE_CERTIFICATE_PASSWORD',
+      'APPLE_SIGNING_IDENTITY',
+      'APPLE_ID',
+      'APPLE_PASSWORD',
+      'APPLE_TEAM_ID',
+    ]
+    const missing = required.filter((name) => !env[name]?.trim())
+    if (missing.length) throw new Error(`Missing macOS release credentials: ${missing.join(', ')}`)
+    if (!env.APPLE_SIGNING_IDENTITY.startsWith('Developer ID Application:'))
+      throw new Error('macOS releases require a Developer ID Application signing identity.')
+  }
+  return {
+    bundle: {
+      macOS: {
+        signingIdentity: signed ? env.APPLE_SIGNING_IDENTITY : '-',
+        hardenedRuntime: true,
+      },
+    },
+  }
+}
+
 export function linuxWorkerConfig(target) {
   if (!Object.hasOwn(targets, target) || !targets[target].platform.startsWith('linux-')) {
     throw new Error(`Unsupported Linux worker target: ${target}`)
@@ -123,7 +148,11 @@ export function makeManifest({ repo, version, assets, key }) {
 function main([command, ...args]) {
   const repo = process.env.GITHUB_REPOSITORY || 'Zettersten/signal-desk'
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  if (command === 'linux-worker-config' && args.length === 2) {
+  if (command === 'macos-config' && args.length === 1) {
+    if (!['true', 'false'].includes(process.env.SIGNED_RELEASE))
+      throw new Error('Set SIGNED_RELEASE to true or false for macOS packaging.')
+    writeFileSync(args[0], JSON.stringify(macosConfig(process.env.SIGNED_RELEASE === 'true')))
+  } else if (command === 'linux-worker-config' && args.length === 2) {
     writeFileSync(args[1], JSON.stringify(linuxWorkerConfig(args[0])))
   } else if (command === 'config' && args.length === 1) {
     if (!process.env.TAURI_SIGNING_PRIVATE_KEY?.trim())
