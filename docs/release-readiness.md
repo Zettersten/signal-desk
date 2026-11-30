@@ -37,6 +37,14 @@
 
 ## Acceptance tests before inviting users
 
+### Windows publisher signing
+
+Windows builds from version tags use the `windows-signing` GitHub environment. Its Entra federation is bound to the immutable GitHub repository identity and that environment. The service principal has `Artifact Signing Certificate Profile Signer` on `nenvy-sa/shnapp-public-trust` only. GitHub uses OIDC without a client secret. The Windows runner signs the worker, then Tauri signs the application and installer during bundling, before generating the updater signature. The installed-app check verifies the installer and both installed executables have a valid, timestamped **Nenvy LLC** signature. The `qa/windows-signing` branch exercises the same Authenticode path without publishing a release.
+
+### Apple publisher signing
+
+Azure Artifact Signing credentials cannot produce an Apple Developer ID signature. For GitHub-distributed DMGs, use an Apple Developer ID Application identity issued to the intended publisher, and notarize through Apple. The existing tagged-build workflow takes `APPLE_CERTIFICATE` (base64 `.p12` with private key), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (app-specific password), and `APPLE_TEAM_ID` from GitHub Actions secrets. Transfer these only through the organization's approved secret channel or enter them directly in GitHub. Verify the installed application with `codesign --verify --deep --strict`, `spctl --assess --type execute`, and `xcrun stapler validate` before publication.
+
 Use the [native desktop acceptance checklist](native-acceptance.md) for interaction tests on each supported platform. Successful startup smoke tests are not a substitute for using the installed app with the keyboard, assistive technology, and multiple displays.
 
 - **Install and update:** On clean, non-admin accounts on each supported platform, install the first signed build. Make a newer signed build available in a separate test channel or repository. Confirm a background download with the workspace closed; choose **Later** and verify the app stays running; then explicitly install and confirm it reopens with the new version and retains local data. Also test offline recovery and a modified or wrong-version artifact being rejected.
