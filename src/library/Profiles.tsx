@@ -4,15 +4,15 @@ import { categories, sortSignals, type Catalog, type Competitor, type Entity, ty
 import { openWebsite } from '../native'
 
 export function EntityMark({ entity }: { entity: Entity }) {
-  const [failed, setFailed] = useState(false)
+  const [failedLogo, setFailedLogo] = useState<string>()
   return (
     <span
       className={`mark entity-mark ${entity.tone}`}
       aria-hidden="true"
       title={entity.logoKind === 'sample' ? 'Illustrative profile mark, not an official logo' : undefined}
     >
-      {entity.logo && !failed ? (
-        <img src={entity.logo} alt="" onError={() => setFailed(true)} />
+      {entity.logo && entity.logo !== failedLogo ? (
+        <img src={entity.logo} alt="" onError={() => setFailedLogo(entity.logo)} />
       ) : (
         entity.mark
       )}

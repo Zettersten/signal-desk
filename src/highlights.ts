@@ -33,9 +33,16 @@ function browserList(): Highlight[] {
 async function list() {
   return desktop ? invoke<Highlight[]>('list_highlights') : browserList()
 }
-export async function saveHighlight(entry: Highlight) {
-  if (desktop) return invoke('save_highlight', { entry })
+export async function saveHighlight(entry: Highlight, existingOnly = false) {
+  if (desktop) return invoke('save_highlight', { entry, existingOnly })
+  if (existingOnly && localStorage.getItem(prefix + entry.id) === null)
+    throw new Error('This highlight was deleted.')
   localStorage.setItem(prefix + entry.id, JSON.stringify(entry))
+  window.dispatchEvent(new Event(event))
+}
+export async function deleteHighlight(id: string) {
+  if (desktop) return invoke('delete_highlight', { id })
+  localStorage.removeItem(prefix + id)
   window.dispatchEvent(new Event(event))
 }
 export function useHighlights() {
@@ -113,11 +120,9 @@ export function paragraphSegments(paragraph: Paragraph, entries: Highlight[]) {
   const bounds = [...new Set([0, paragraph.text.length, ...valid.flatMap((h) => [h.start, h.end])])].sort(
     (a, b) => a - b,
   )
-  return bounds
-    .slice(0, -1)
-    .map((start, i) => ({
-      start,
-      text: paragraph.text.slice(start, bounds[i + 1]),
-      highlights: valid.filter((h) => h.start <= start && h.end >= bounds[i + 1]).map((h) => h.id),
-    }))
+  return bounds.slice(0, -1).map((start, i) => ({
+    start,
+    text: paragraph.text.slice(start, bounds[i + 1]),
+    highlights: valid.filter((h) => h.start <= start && h.end >= bounds[i + 1]).map((h) => h.id),
+  }))
 }

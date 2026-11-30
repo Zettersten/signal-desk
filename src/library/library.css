@@ -430,3 +430,36 @@
     display: none;
   }
 }
+.scrapbook-toolbar,
+.highlight-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.scrapbook-toolbar .library-search {
+  flex: 1;
+  min-width: 170px;
+}
+.scrapbook-toolbar .check-label {
+  margin: 0;
+}
+.scrapbook-toolbar select {
+  min-height: 36px;
+  border-radius: 7px;
+  background: var(--control);
+  padding-inline: 8px;
+}
+.scrapbook-list time {
+  margin-inline-start: 8px;
+}
+.highlight-confirm {
+  background: var(--raised);
+  padding: 10px;
+  border-radius: 7px;
+}
+.saved-quotation {
+  padding: 12px 16px;
+  background: var(--raised);
+  border-radius: 8px;
+}

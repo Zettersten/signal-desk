@@ -1,3 +1,4 @@
+mod bifrost;
 mod desktop_menu;
 mod entities;
 mod updates;
@@ -15,6 +16,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, Manager, PhysicalPosition, Position, Rect, Size, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 
 fn show_inbox(app: &tauri::AppHandle, anchor: Option<Rect>) {
     let Some(window) = app.get_webview_window("inbox") else {
@@ -107,8 +109,68 @@ fn test_notification(app: tauri::AppHandle) -> Result<(), String> {
     notify(
         &app,
         "Signal Desk",
-        "Your sample competitive intelligence digest is ready to review.",
+        "Desktop notifications are working if you can see this test.",
     )
+}
+
+#[tauri::command]
+fn open_notification_settings(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "workspace" {
+        return Err("Open Settings from the workspace.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let uri = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+    #[cfg(windows)]
+    let uri = "ms-settings:notifications";
+    #[cfg(any(target_os = "macos", windows))]
+    return window
+        .opener()
+        .open_url(uri, None::<&str>)
+        .map_err(|_| "Could not open system notification settings.".into());
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Err("Open Notifications in your desktop environment’s settings.".into())
+}
+
+fn notification_flag(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Notification settings are unavailable")?
+        .join("digests-disabled"))
+}
+
+#[tauri::command]
+async fn digest_preference(
+    window: tauri::WebviewWindow,
+    enabled: Option<bool>,
+) -> Result<bool, String> {
+    if window.label() != "workspace" {
+        return Err("Open Settings from the workspace.".into());
+    }
+    let flag = notification_flag(window.app_handle())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(enabled) = enabled {
+            if enabled {
+                if let Err(e) = std::fs::remove_file(&flag) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        return Err(e.to_string());
+                    }
+                }
+            } else {
+                std::fs::create_dir_all(
+                    flag.parent()
+                        .ok_or("Notification settings are unavailable")?,
+                )
+                .map_err(|e| e.to_string())?;
+                std::fs::write(&flag, []).map_err(|e| e.to_string())?;
+            }
+        }
+        flag.try_exists()
+            .map(|disabled| !disabled)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "Notification settings are unavailable")?
 }
 
 fn digest_clock(app: tauri::AppHandle) {
@@ -118,6 +180,7 @@ fn digest_clock(app: tauri::AppHandle) {
         };
         let _ = std::fs::create_dir_all(&dir);
         let file = dir.join("last-digest");
+        let disabled = dir.join("digests-disabled");
         let mut last = std::fs::read_to_string(&file).unwrap_or_default();
         loop {
             let now = Local::now();
@@ -130,10 +193,11 @@ fn digest_clock(app: tauri::AppHandle) {
             if let Some(slot) = slot.filter(|_| now.minute() < 5) {
                 let key = now.format("%F/%H").to_string();
                 if last != key
+                    && matches!(disabled.try_exists(), Ok(false))
                     && notify(
                         &app,
                         &format!("Signal Desk / {slot} digest"),
-                        "Open Signal Desk to review the latest sample signals and headlines.",
+                        "Open Signal Desk to review your intelligence catalog.",
                     )
                     .is_ok()
                 {
@@ -201,7 +265,6 @@ fn write_export(
 
 #[derive(Deserialize)]
 struct ResearchRequest {
-    endpoint: String,
     model: String,
     token: String,
     mode: String,
@@ -225,22 +288,9 @@ async fn run_research(
     if window.label() != "workspace" {
         return Err("Research is available in the workspace.".into());
     }
-    let url =
-        url::Url::parse(&request.endpoint).map_err(|_| "Enter a valid inference endpoint.")?;
-    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    if !(url.scheme() == "https" || url.scheme() == "http" && loopback)
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.host_str().is_none()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err("Use HTTPS or an HTTP loopback inference endpoint; omit credentials, query and fragment.".into());
-    }
     if request.model.trim().is_empty()
         || request.model.len() > 200
-        || request.token.trim().is_empty()
-        || request.token.len() > 8192
+        || !bifrost::valid_key(&request.token)
         || request.records.is_empty()
         || request.records.len() > 30
         || request.objective.trim().is_empty()
@@ -250,7 +300,7 @@ async fn run_research(
             "Enter a model, token and objective and select between 1 and 30 records.".into(),
         );
     }
-    let payload = serde_json::to_vec(&serde_json::json!({"endpoint":request.endpoint,"model":request.model,"token":request.token,"mode":request.mode,"audience":request.audience,"objective":request.objective,"records":request.records})).map_err(|_| "Invalid research input")?;
+    let payload = serde_json::to_vec(&serde_json::json!({"endpoint":bifrost::ENDPOINT,"model":request.model,"token":request.token,"mode":request.mode,"audience":request.audience,"objective":request.objective,"records":request.records})).map_err(|_| "Invalid research input")?;
     if payload.len() > 128_000 {
         return Err("Selected evidence is too large.".into());
     }
@@ -432,12 +482,16 @@ pub fn run() {
             open_workspace,
             hide_inbox,
             test_notification,
+            open_notification_settings,
+            digest_preference,
+            bifrost::bifrost_models,
             save_artifact,
             run_research,
             entities::open_detail,
             entities::open_source_site,
             entities::list_highlights,
             entities::save_highlight,
+            entities::delete_highlight,
             desktop_menu::close_desktop_window,
             desktop_menu::set_reader_title,
             desktop_menu::reveal_last_export,

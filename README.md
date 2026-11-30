@@ -14,6 +14,21 @@ A tray-first competitive intelligence workspace for HawkEye 360 strategy and bus
 
 ## Evaluate locally
 
+### Connect to the Signal Desk API
+
+```sh
+# Azure deployment (desktop development)
+VITE_SIGNAL_DESK_API_URL=azure npm run tauri -- dev
+
+# Real .NET API running in local sample mode
+VITE_SIGNAL_DESK_API_URL=http://localhost:5188 npm run dev
+SIGNAL_DESK_TEST_LOCAL_API=http://localhost:5188 npx vitest run src/api-integration.test.ts
+```
+
+The Azure connection is opt-in; without `VITE_SIGNAL_DESK_API_URL`, Signal Desk uses its built-in sample catalog. To package a desktop build with Azure selected, set the same variable for `npm run tauri -- build`. It is a build-time origin selector, not a credential. Desktop builds permit the specified Azure origin; the local HTTP origin is permitted only in development.
+
+The workspace and tray use `/v1/catalog`; separate readers load `/v1/signals/{id}`. **Settings → Intelligence source → Test API connection** checks `/health/ready`. Analysis uses the embedded OpenCode worker with BiFrost; API-supplied profile activity is authoritative. The desktop does not call administrative source, collection, or review endpoints. The Azure API currently reports `503 Hosted persistence not configured`, and the app reports that failure instead of substituting built-in fixtures.
+
 Use Node.js **24 LTS**, npm and a current stable Rust toolchain. Native builds also require the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
@@ -38,7 +53,7 @@ bun research/build.ts
 npm run tauri -- dev --config src-tauri/with-research.json
 ```
 
-Browser evaluation and plain `tauri dev` do not need an inference token. In the desktop build with the sidecar, enter an approved OpenAI-compatible base URL (usually ending in `/v1`), model ID and token in **Settings**. Select one or more signals in the current feed, choose **Analyze selection**, choose a decision and audience, and opt into OpenCode. Only the selected records and the decision framing are sent to the provider. The API token is not saved in browser storage or passed as a process argument.
+In a desktop build with the sidecar, open **Settings → BiFrost**, enter your own API key, and choose **Connect to BiFrost** while on the company network or VPN. The gateway is `https://bifrost.shared.he2pi.com/` and the client uses its OpenAI-compatible `/openai/v1` endpoint. A successful model-list request reveals analysis actions. Choose a chat model that supports tool calls. The key is held for the current app session only, never saved in browser storage or passed as a process argument. **Clear key** hides analysis again. OpenCode runs a tool-enabled evidence session over the records you select; it does not inherit unrelated credentials or grant models unrestricted machine access.
 
 ## Evaluation checklist
 
@@ -46,7 +61,7 @@ Browser evaluation and plain `tauri dev` do not need an inference token. In the 
 2. Filter to **High importance**, search by competitor and order by company. Right-click a row to bookmark it, create a folder or move it into an existing one. Open a detail to save searchable tags and a note or quotation.
 3. Select a signal (or use its row menu → **Select for analysis**), then click **Analyze selection**. Generate a sample brief and download the HawkEye 360–branded document as Markdown or PDF. Both include the HawkEye mark and a chart of the selected signals by domain. Markdown embeds the images as data URLs; use PDF for Markdown viewers that block inline images. PDF, Word and PowerPoint exports of raw signals remain in the feed toolbar.
 4. From a record, selection or brief, open **Share**. Outlook opens a compose draft; long material is copied for paste. Slack copies the material and opens the configured workspace so you can pick a channel and paste. Neither integration posts automatically or attaches exported files.
-5. Use **Settings → Test notification**. Digests run at **8 AM, 11 AM and 4 PM** in the system time zone, once per slot, while Signal Desk is running and the OS allows notifications. They do not wake a sleeping device, resume missed slots after five minutes, or run while the app is quit. Dismissing the inbox or closing the workspace keeps the tray process running. **Launch at sign-in** is optional and starts the tray without opening a window.
+5. In an installed build, open **Settings → Desktop notifications**. Enable scheduled digest notifications and send a test. If you do not see it, use **Open system settings** on macOS or Windows and check the app’s notification permission and Focus or Do Not Disturb. Digests run at **8 AM, 11 AM and 4 PM** local time while the tray app is running. They do not wake a sleeping device or resume slots after five minutes. **Launch at sign-in** is optional.
 
 ## Releases and platform notes
 
@@ -77,7 +92,7 @@ The GitHub release must be public or its update feed must be accessible without 
 | `src/App.tsx`, `src/ui.tsx` | React workspace, inbox, and shadcn-style Radix primitives; decorative Magic UI-inspired orbital plate. |
 | `src/export.ts` | Deterministic local PDF, DOCX and PPTX generation. |
 | `src-tauri/` | Native tray, effects, clock, tightly scoped share URLs and user-picked export destinations. |
-| `research/` | Embedded OpenCode SDK worker and a loopback inference smoke test. Strategic briefs use an evidence audit followed by a draft. The worker does not browse the open web or run shell tools. |
+| `research/` | Embedded OpenCode SDK worker and a loopback inference smoke test. The worker uses an evidence tool in an agent session before drafting. |
 | `.github/workflows/desktop.yml` | Verification, build matrix and draft release. |
 
 Bookmarks, tags, settings and the latest brief stay in the webview's local storage. Native highlights and their notes stay in per-quote files under the user’s application data, with change events between windows. Browser previews use local storage for quotes. Notification deduplication uses a small user-local file. No remote application database or telemetry is integrated. Live inference uses an isolated temporary OpenCode workspace; review your provider's own data-handling terms before enabling it. Outlook and Slack use user-initiated handoffs, not tenant OAuth integrations. Letter tiles are fallbacks, not official logos; see [asset provenance](docs/brand-assets.md).

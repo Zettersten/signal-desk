@@ -4,7 +4,6 @@ import {
   ArrowDownUp,
   ArrowRight,
   ArrowLeft,
-  ArrowUpRight,
   Bell,
   Bookmark,
   Building2,
@@ -13,7 +12,6 @@ import {
   ChevronRight,
   CircleHelp,
   Clipboard,
-  Clock3,
   Download,
   Ellipsis,
   ExternalLink,
@@ -41,13 +39,15 @@ import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { categories, sortSignals, type Catalog, type Order, type Signal } from './data'
 import { useIntelligence } from './catalog'
+import { NotificationSettings } from './NotificationSettings'
+import { folderColors, normalizeFolders, type DeskFolder, type FolderColor } from './folders'
 import { QuickOpen } from './QuickOpen'
 import { navigateHistory, workspaceHistory } from './workspace-history'
 import { handleListNavigation } from './desktop-keys'
 import { createAnalysisDocument, isAnalysisDocument } from './analysis-document'
 import { AnalysisPreview } from './AnalysisPreview'
 import { useLocal, type RecordNotes as Notes } from './local'
-import { Profiles } from './library/Profiles'
+import { EntityMark, Profiles } from './library/Profiles'
 import { Scrapbook } from './library/Readers'
 import brand from '../assets/hawkeye-icon.png'
 import {
@@ -59,10 +59,9 @@ import {
   openWorkspace,
   runResearch,
   type Brief,
-  type Provider,
 } from './native'
 import { exportBrief, signalBrief, type Format } from './export'
-import { Menu, Modal, OrbitPlate, RowMenu, type Action } from './ui'
+import { Menu, Modal, RowMenu, type Action } from './ui'
 
 const params = new URLSearchParams(location.search)
 const compact = params.has('tray')
@@ -77,11 +76,6 @@ const fmtTime = (time: string) => {
   return `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'AM' : 'PM'}`
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const Mark = ({ row }: { row: Signal }) => (
-  <span className={`mark ${row.tone}`} aria-hidden="true">
-    {row.mark}
-  </span>
-)
 const Importance = ({ row }: { row: Signal }) => (
   <span className={`importance ${row.importance >= 85 ? 'high' : ''}`}>
     <Activity size={12} />
@@ -92,18 +86,36 @@ const Importance = ({ row }: { row: Signal }) => (
 export function App() {
   const source = useIntelligence()
   const [notes, setNotes] = useLocal<Notes>('signal.notes', {})
-  const [folders, setFolders] = useLocal<string[]>('signal.folders', ['Market watch'])
+  const [storedFolders, setFolders] = useLocal<(string | DeskFolder)[]>('signal.folders', ['Market watch'])
+  const folders = normalizeFolders(storedFolders)
   const [savedBrief, setSavedBrief] = useLocal<Brief | null>('signal.brief', null)
-  const [providerSettings, setProviderSettings] = useLocal('signal.provider', {
-    endpoint: '',
-    model: '',
-    slack: '',
-  })
+  const [providerSettings, setProviderSettings] = useLocal('signal.provider', { slack: '' })
+  const [modelPreference, setModelPreference] = useLocal('signal.bifrost-model', '')
   const [token, setToken] = useState('')
+  const [bifrostModels, setBifrostModels] = useState<string[]>([])
+  const [bifrostStatus, setBifrostStatus] = useState('')
+  const [checkingKey, setCheckingKey] = useState(false)
+  const bifrostModel = bifrostModels.includes(modelPreference) ? modelPreference : bifrostModels[0]
+  const aiEnabled = desktop && !!token.trim() && !!bifrostModel
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const records = catalog?.records ?? []
+  const competitors = new Map(catalog?.competitors.map((company) => [company.id, company]))
+  const recordMark = (row: Signal) => (
+    <EntityMark
+      entity={
+        competitors.get(row.competitorId) ?? {
+          id: row.competitorId,
+          name: row.company,
+          mark: row.mark,
+          tone: row.tone,
+        }
+      }
+    />
+  )
   const [loading, setLoading] = useState(true)
   const [feedError, setFeedError] = useState('')
+  const [connectionStatus, setConnectionStatus] = useState('')
+  const [checkingConnection, setCheckingConnection] = useState(false)
   const [historyUnavailable, setHistoryUnavailable] = useState(false)
   const [lastView, rememberView] = useLocal('signal.workspace-view', 'All signals')
   const [navigation, navigate] = useReducer(navigateHistory, params.get('view') || lastView, workspaceHistory)
@@ -118,11 +130,13 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(null)
   const [folderTarget, setFolderTarget] = useState<string | null>(null)
   const [folderName, setFolderName] = useState('')
+  const [folderColor, setFolderColor] = useState<FolderColor>('Default')
+  const [editedFolder, setEditedFolder] = useState<DeskFolder | null>(null)
+  const [confirmFolderDelete, setConfirmFolderDelete] = useState(false)
   const [shareBrief, setShareBrief] = useState<Brief | null>(null)
   const [objective, setObjective] = useState('')
   const [audience, setAudience] = useState('Strategy leadership')
   const [mode, setMode] = useState('Strategic brief')
-  const [live, setLive] = useState(false)
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
   const [brief, setBrief] = useState<Brief | null>(null)
@@ -148,10 +162,46 @@ export function App() {
     setFeedError('')
     try {
       setCatalog(await source.loadCatalog())
-    } catch {
-      setFeedError('The intelligence catalog couldn’t load. Try refreshing.')
+    } catch (cause) {
+      setFeedError(
+        source.connection
+          ? `API catalog unavailable. ${errorText(cause)}${catalog ? ' Showing the last loaded catalog for this session.' : ''}`
+          : 'The intelligence catalog couldn’t load. Try refreshing.',
+      )
     } finally {
       setLoading(false)
+    }
+  }
+  const checkApi = async () => {
+    if (!source.checkConnection || checkingConnection) return
+    setCheckingConnection(true)
+    setConnectionStatus('')
+    try {
+      const ready = await source.checkConnection()
+      setConnectionStatus(
+        ready.status === 'ready'
+          ? `API ready${ready.mode ? ` (${ready.mode} mode)` : ''}.`
+          : `API reported: ${ready.status}.`,
+      )
+    } catch (cause) {
+      setConnectionStatus(`API not ready. ${errorText(cause)}`)
+    } finally {
+      setCheckingConnection(false)
+    }
+  }
+  const checkBifrost = async () => {
+    if (!desktop || !token.trim() || checkingKey) return
+    setCheckingKey(true)
+    setBifrostModels([])
+    setBifrostStatus('')
+    try {
+      const models = await invoke<string[]>('bifrost_models', { token: token.trim() })
+      setBifrostModels(models)
+      setBifrostStatus(`Connected. ${models.length} models available for this key.`)
+    } catch (cause) {
+      setBifrostStatus(errorText(cause))
+    } finally {
+      setCheckingKey(false)
     }
   }
   useEffect(() => {
@@ -364,17 +414,51 @@ export function App() {
   }
   const newFolder = (id: string | null) => {
     setFolderTarget(id)
+    setEditedFolder(null)
+    setConfirmFolderDelete(false)
     setFolderName('')
+    setFolderColor('Default')
     setFormError('')
     setPanel('folder')
   }
-  const setFolder = (id: string, name: string) => {
-    const exists = notes[id]?.folders?.includes(name)
+  const editFolder = (folder: DeskFolder, deleting = false) => {
+    setFolderTarget(null)
+    setEditedFolder(folder)
+    setFolderName(folder.name)
+    setFolderColor(folder.color)
+    setConfirmFolderDelete(deleting)
+    setFormError('')
+    setPanel('folder')
+  }
+  const deleteFolder = (folder: DeskFolder) => {
+    try {
+      // Remove memberships first so a retry never leaves a deleted folder's links behind.
+      setNotes((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).map(([id, note]) => [
+            id,
+            note.folders?.includes(folder.id)
+              ? { ...note, folders: note.folders.filter((key) => key !== folder.id) }
+              : note,
+          ]),
+        ),
+      )
+      setFolders((previous) => normalizeFolders(previous).filter((item) => item.id !== folder.id))
+      navigate({ remove: `folder:${folder.id}` })
+      if (nav === `folder:${folder.id}`) resetViewTools()
+      setPanel(null)
+      tell(`Deleted ${folder.name}`)
+    } catch {
+      setFormError('Could not delete the folder. Try again.')
+    }
+  }
+  const setFolder = (id: string, folder: DeskFolder) => {
+    const exists = notes[id]?.folders?.includes(folder.id)
     changeNote(id, (old) => ({
       ...old,
-      folders: exists ? old.folders?.filter((f) => f !== name) : [...(old.folders ?? []), name],
+      folders: exists ? old.folders?.filter((f) => f !== folder.id) : [...(old.folders ?? []), folder.id],
     }))
-    tell(exists ? `Removed from ${name}` : `Added to ${name}`)
+    tell(exists ? `Removed from ${folder.name}` : `Added to ${folder.name}`)
   }
   const rowActions = (row: Signal): Action[] => [
     {
@@ -392,48 +476,40 @@ export function App() {
       icon: <Bookmark size={15} />,
       run: () => bookmark(row.id),
     },
-    ...folders.map((name) => ({
-      label: `${notes[row.id]?.folders?.includes(name) ? 'Remove from' : 'Add to'} ${name}`,
+    ...folders.map((folder) => ({
+      label: `${notes[row.id]?.folders?.includes(folder.id) ? 'Remove from' : 'Add to'} ${folder.name}`,
       icon: <Folder size={15} />,
-      run: () => setFolder(row.id, name),
+      run: () => setFolder(row.id, folder),
     })),
     { label: 'Create folder…', icon: <FolderPlus size={15} />, run: () => newFolder(row.id) },
-    {
-      label: 'Select for analysis',
-      icon: <Sparkles size={15} />,
-      run: () => {
-        setSelecting(true)
-        setSelected((old) => (old.includes(row.id) ? old : [...old, row.id]))
-      },
-    },
+    ...(aiEnabled
+      ? [
+          {
+            label: 'Select for analysis',
+            icon: <Sparkles size={15} />,
+            run: () => {
+              setSelecting(true)
+              setSelected((old) => (old.includes(row.id) ? old : [...old, row.id]))
+            },
+          },
+        ]
+      : []),
     { label: 'Export PDF', icon: <Download size={15} />, run: () => save(signalBrief([row]), 'PDF') },
     { label: 'Share signal…', icon: <Share2 size={15} />, run: () => share(signalBrief([row])) },
   ]
   function startAnalysis(existing?: Brief | null) {
-    if (!existing && !chosen.length) return
+    if (!aiEnabled || (!existing && !chosen.length)) return
     setBrief(existing ?? null)
     setFormError('')
     setPanel('analysis')
   }
   const createBrief = async () => {
-    if (!chosen.length || !objective.trim() || busy) return
+    if (!aiEnabled || !chosen.length || !objective.trim() || busy) return
     setFormError('')
     setBusy(true)
     try {
       const input = { records: chosen, objective: objective.trim(), audience, mode }
-      let result: Brief
-      if (live && catalog?.mode !== 'live') {
-        const provider: Provider = {
-          endpoint: providerSettings.endpoint,
-          model: providerSettings.model,
-          token,
-        }
-        if (!desktop || !provider.endpoint || !provider.model || !provider.token)
-          throw new Error('Open the desktop app and enter the endpoint, model and session token in Settings.')
-        result = await runResearch(input, provider)
-      } else {
-        result = await source.createBrief(input)
-      }
+      const result = await runResearch(input, { model: bifrostModel, token: token.trim() })
       const document = createAnalysisDocument(result, input.records)
       setBrief(document)
       setSavedBrief(document)
@@ -503,7 +579,7 @@ export function App() {
           </button>
         </header>
         <div className="mini-heading">
-          Latest signals <span>{catalog?.mode === 'live' ? 'Live feed' : 'Sample feed'}</span>
+          Latest signals {catalog?.mode === 'sample' && <span>Sample data</span>}
         </div>
         <div className="mini-list" onKeyDown={handleListNavigation}>
           {loading && <p className="mini-empty">Loading signals…</p>}
@@ -513,9 +589,14 @@ export function App() {
             </p>
           )}
           {feedError && (
-            <button className="button" onClick={() => void reload()}>
-              Retry feed
-            </button>
+            <>
+              <p className="mini-empty" role="alert">
+                {feedError}
+              </p>
+              <button className="button" onClick={() => void reload()}>
+                Retry feed
+              </button>
+            </>
           )}
           {records.slice(0, 10).map((row, index) => (
             <button
@@ -525,7 +606,7 @@ export function App() {
               key={row.id}
               onClick={() => readRow(row.id)}
             >
-              <Mark row={row} />
+              {recordMark(row)}
               <span className="mini-copy">
                 <small>
                   {row.publisher} <span>{fmtTime(row.time)}</span>
@@ -565,7 +646,7 @@ export function App() {
   }
   const library = isLibrary(nav)
   const title = nav.startsWith('folder:')
-    ? nav.slice(7)
+    ? (folders.find((folder) => folder.id === nav.slice(7))?.name ?? 'Folder')
     : nav === 'All signals'
       ? 'Intelligence feed'
       : nav.startsWith('competitor:')
@@ -626,14 +707,32 @@ export function App() {
                 <Plus size={15} />
               </button>
             </div>
-            {folders.map((folder) =>
-              sidebarItem(
-                `folder:${folder}`,
-                <Folder />,
-                records.filter((r) => notes[r.id]?.folders?.includes(folder)).length,
-                folder,
-              ),
-            )}
+            {folders.map((folder) => (
+              <RowMenu
+                key={folder.id}
+                actions={[
+                  { label: 'Rename or Change Color…', run: () => editFolder(folder) },
+                  { label: 'Delete Folder…', run: () => editFolder(folder, true) },
+                ]}
+              >
+                <div className="folder-nav" data-folder-color={folder.color}>
+                  {sidebarItem(
+                    `folder:${folder.id}`,
+                    <Folder className="folder-glyph" />,
+                    records.filter((r) => notes[r.id]?.folders?.includes(folder.id)).length,
+                    folder.name,
+                  )}
+                  <button
+                    className="icon folder-options"
+                    aria-label={`Edit folder ${folder.name}`}
+                    title="Rename, change color or delete"
+                    onClick={() => editFolder(folder)}
+                  >
+                    <Ellipsis size={15} />
+                  </button>
+                </div>
+              </RowMenu>
+            ))}
           </div>
         </nav>
         <div className="rail-bottom">
@@ -645,13 +744,6 @@ export function App() {
             <CircleHelp />
             <span>About Signal Desk</span>
           </button>
-          <div className="profile">
-            <span>HE</span>
-            <div>
-              <strong>HawkEye 360</strong>
-              <small>Strategy workspace</small>
-            </div>
-          </div>
         </div>
       </aside>
       <main ref={mainPane} className="workspace-main">
@@ -720,7 +812,7 @@ export function App() {
             >
               <Bell size={17} />
             </button>
-            <span className="sample-label">{catalog?.mode === 'live' ? 'Live feed' : 'Sample feed'}</span>
+            {catalog?.mode === 'sample' && <span className="sample-label">Sample data</span>}
           </div>
         </header>
         {library ? (
@@ -757,40 +849,6 @@ export function App() {
                 </p>
               </div>
             </div>
-            {nav === 'All signals' && (
-              <section className="digest">
-                <OrbitPlate />
-                <div className="digest-body">
-                  <div className="digest-title">
-                    <span className="digest-icon">
-                      <RadioWave />
-                    </span>
-                    <h2>Morning digest</h2>
-                  </div>
-                  <p>A snapshot of the signals shaping your market.</p>
-                  <div className="digest-facts">
-                    <span>
-                      <strong>{records.length}</strong> signals
-                    </span>
-                    <span>
-                      <strong>{records.filter((r) => r.importance >= 85).length}</strong> high importance
-                    </span>
-                    <span>
-                      <Clock3 size={13} /> 8:00 AM digest
-                    </span>
-                  </div>
-                </div>
-                <button
-                  className="button digest-button"
-                  onClick={() => {
-                    setQuick('High importance')
-                    document.getElementById('signal-list')?.scrollIntoView({ block: 'nearest' })
-                  }}
-                >
-                  Review priority signals <ArrowUpRight size={15} />
-                </button>
-              </section>
-            )}
             <section id="signal-list" className="queue" aria-label="Signals">
               <div className="queue-controls">
                 <div className="tabs" role="group" aria-label="Filter signals">
@@ -877,7 +935,7 @@ export function App() {
                 <div className="selection">
                   <span>
                     <strong role="status">{chosen.length} selected</strong>{' '}
-                    {!chosen.length ? '/ Choose signals to analyze' : ''}
+                    {!chosen.length && aiEnabled ? '/ Choose signals to analyze' : ''}
                   </span>
                   <button
                     className="button"
@@ -885,13 +943,15 @@ export function App() {
                   >
                     Select visible
                   </button>
-                  <button
-                    className="button primary"
-                    disabled={!chosen.length}
-                    onClick={() => startAnalysis()}
-                  >
-                    <Sparkles size={15} /> Analyze selection
-                  </button>
+                  {aiEnabled && (
+                    <button
+                      className="button primary"
+                      disabled={!chosen.length}
+                      onClick={() => startAnalysis()}
+                    >
+                      <Sparkles size={15} /> Analyze selection
+                    </button>
+                  )}
                   <button
                     className="button"
                     disabled={!chosen.length}
@@ -899,7 +959,7 @@ export function App() {
                   >
                     <Share2 size={14} /> Share
                   </button>
-                  {savedBrief && (
+                  {aiEnabled && savedBrief && (
                     <button className="button" onClick={() => startAnalysis(savedBrief)}>
                       Last brief
                     </button>
@@ -972,7 +1032,7 @@ export function App() {
                         data-list-row
                         onClick={() => (selecting ? toggle(row.id) : readRow(row.id))}
                       >
-                        <Mark row={row} />
+                        {recordMark(row)}
                         <span className="signal-copy">
                           <span className="meta">
                             <strong>{row.publisher}</strong>
@@ -1022,89 +1082,183 @@ export function App() {
         )}
       </main>
       {panel === 'folder' && (
-        <Modal title="New folder" subtitle="Keep related signals together." close={closePanel}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              const name = folderName.trim()
-              if (!name || folders.some((f) => f.toLowerCase() === name.toLowerCase())) {
-                setFormError('Enter a unique folder name.')
-                return
-              }
-              setFolders([...folders, name])
-              if (folderTarget) setFolder(folderTarget, name)
-              else chooseNav(`folder:${name}`)
-              setPanel(null)
-            }}
-          >
-            <label>
-              Folder name
-              <input
-                autoFocus
-                maxLength={48}
-                value={folderName}
-                onChange={(e) => setFolderName(e.target.value)}
-              />
-            </label>
-            {formError && (
-              <p role="alert" className="error">
-                {formError}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button className="button primary">Create folder</button>
-            </div>
-          </form>
+        <Modal
+          title={confirmFolderDelete ? 'Delete folder?' : editedFolder ? 'Edit folder' : 'New folder'}
+          subtitle={
+            confirmFolderDelete
+              ? `“${editedFolder?.name}” will be removed. Its signals will remain in the library.`
+              : 'Keep related signals together.'
+          }
+          close={closePanel}
+        >
+          {confirmFolderDelete && editedFolder ? (
+            <>
+              {formError && (
+                <p role="alert" className="error">
+                  {formError}
+                </p>
+              )}
+              <div className="dialog-actions">
+                <button className="button" onClick={() => setConfirmFolderDelete(false)}>
+                  Cancel
+                </button>
+                <button className="button error" onClick={() => deleteFolder(editedFolder)}>
+                  Delete folder
+                </button>
+              </div>
+            </>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const name = folderName.trim()
+                if (
+                  !name ||
+                  folders.some(
+                    (f) => f.id !== editedFolder?.id && f.name.toLowerCase() === name.toLowerCase(),
+                  )
+                ) {
+                  setFormError('Enter a unique folder name.')
+                  return
+                }
+                const folder: DeskFolder = {
+                  id: editedFolder?.id ?? crypto.randomUUID(),
+                  name,
+                  color: folderColor,
+                }
+                try {
+                  setFolders((previous) =>
+                    editedFolder
+                      ? normalizeFolders(previous).map((f) => (f.id === folder.id ? folder : f))
+                      : [...normalizeFolders(previous), folder],
+                  )
+                  if (folderTarget) setFolder(folderTarget, folder)
+                  else if (!editedFolder) chooseNav(`folder:${folder.id}`)
+                  setPanel(null)
+                } catch {
+                  setFormError('Could not save the folder. Try again.')
+                }
+              }}
+            >
+              <label>
+                Folder name
+                <input
+                  autoFocus
+                  maxLength={48}
+                  value={folderName}
+                  onChange={(e) => setFolderName(e.target.value)}
+                />
+              </label>
+              <label>
+                Folder color
+                <select value={folderColor} onChange={(e) => setFolderColor(e.target.value as FolderColor)}>
+                  {folderColors.map((color) => (
+                    <option key={color}>{color}</option>
+                  ))}
+                </select>
+              </label>
+              {formError && (
+                <p role="alert" className="error">
+                  {formError}
+                </p>
+              )}
+              <div className="dialog-actions">
+                {editedFolder && (
+                  <button
+                    className="button error"
+                    type="button"
+                    onClick={() => {
+                      setFormError('')
+                      setConfirmFolderDelete(true)
+                    }}
+                  >
+                    Delete folder…
+                  </button>
+                )}
+                <button className="button primary">{editedFolder ? 'Save changes' : 'Create folder'}</button>
+              </div>
+            </form>
+          )}
         </Modal>
       )}
       {panel === 'settings' && (
         <Modal title="Settings" subtitle="Local workspace preferences and connections." close={closePanel}>
-          <h3>Digest notifications</h3>
-          <p className="dialog-description">
-            8:00 AM, 11:00 AM and 4:00 PM in your system time zone while Signal Desk is running.
-          </p>
-          <button
-            className="button"
-            disabled={!desktop}
-            onClick={() =>
-              void invoke('test_notification')
-                .then(() => tell('Test notification requested'))
-                .catch((e) => tell(errorText(e)))
-            }
-          >
-            <Bell size={15} /> Test notification
-          </button>
+          <h3>Intelligence source</h3>
+          {source.connection ? (
+            <>
+              <p className="dialog-description" style={{ overflowWrap: 'anywhere' }}>
+                {source.connection.origin}
+              </p>
+              <button className="button" disabled={checkingConnection} onClick={() => void checkApi()}>
+                {checkingConnection ? 'Checking…' : 'Test API connection'}
+              </button>
+              {connectionStatus && (
+                <p className="dialog-description" role="status">
+                  {connectionStatus}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="dialog-description">Built-in sample catalog. No server requests are made.</p>
+          )}
+          <NotificationSettings />
           {desktop && <LaunchAtLogin />}
-          <h3>OpenCode inference</h3>
+          <h3>BiFrost</h3>
           <p className="dialog-description">
-            Use an approved OpenAI-compatible endpoint. The token is held in memory until the app exits.
+            https://bifrost.shared.he2pi.com/ · Company network or VPN required. The key is kept in memory
+            until Signal Desk quits.
           </p>
           <label>
-            Endpoint
-            <input
-              type="url"
-              placeholder="https://provider.example/v1"
-              value={providerSettings.endpoint}
-              onChange={(e) => setProviderSettings({ ...providerSettings, endpoint: e.target.value })}
-            />
-          </label>
-          <label>
-            Model
-            <input
-              placeholder="Provider model ID"
-              value={providerSettings.model}
-              onChange={(e) => setProviderSettings({ ...providerSettings, model: e.target.value })}
-            />
-          </label>
-          <label>
-            API token
+            BiFrost API key
             <input
               type="password"
               autoComplete="off"
+              disabled={!desktop || checkingKey}
               value={token}
-              onChange={(e) => setToken(e.target.value)}
+              onChange={(e) => {
+                setToken(e.target.value)
+                setBifrostModels([])
+                setBifrostStatus('')
+              }}
             />
           </label>
+          <div className="article-links">
+            <button
+              className="button"
+              disabled={!desktop || checkingKey || !token.trim()}
+              onClick={() => void checkBifrost()}
+            >
+              {checkingKey ? 'Connecting…' : 'Connect to BiFrost'}
+            </button>
+            {token && (
+              <button
+                className="button"
+                disabled={checkingKey}
+                onClick={() => {
+                  setToken('')
+                  setBifrostModels([])
+                  setBifrostStatus('Key removed. Analysis is hidden.')
+                }}
+              >
+                Clear key
+              </button>
+            )}
+          </div>
+          {bifrostStatus && (
+            <p className="dialog-description" role="status">
+              {bifrostStatus}
+            </p>
+          )}
+          {aiEnabled && (
+            <label>
+              Analysis model
+              <select value={bifrostModel} onChange={(e) => setModelPreference(e.target.value)}>
+                {bifrostModels.map((model) => (
+                  <option key={model}>{model}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <h3>Sharing</h3>
           <label>
             Slack workspace URL
@@ -1145,9 +1299,7 @@ export function App() {
             real. Do not cite these records as verified events.
           </p>
           <p className="detail-summary">
-            Right-click a signal and choose Select for analysis, or select signals in the feed and choose
-            Analyze selection. Search titles, summaries, publishers, companies and your tags with Ctrl+K or
-            ⌘K.
+            Search titles, summaries, publishers, companies and your tags with Ctrl+K or ⌘K.
           </p>
           {!desktop && (
             <a className="button" href="/?tray=1">
@@ -1156,7 +1308,7 @@ export function App() {
           )}
         </Modal>
       )}
-      {panel === 'analysis' && (
+      {aiEnabled && panel === 'analysis' && (
         <Modal
           title={brief?.title ?? 'Build an analysis'}
           subtitle={
@@ -1226,21 +1378,9 @@ export function App() {
                   ))}
                 </select>
               </label>
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={live && catalog?.mode !== 'live'}
-                  disabled={!desktop || catalog?.mode === 'live'}
-                  onChange={(e) => setLive(e.target.checked)}
-                />{' '}
-                Use OpenCode with my configured provider
-              </label>
-              {live && catalog?.mode !== 'live' && (
-                <p className="dialog-description">
-                  Selected sample records and your objective will be sent to the configured inference
-                  provider. Do not enter sensitive information.
-                </p>
-              )}
+              <p className="dialog-description">
+                OpenCode will send the selected records and your objective to BiFrost using {bifrostModel}.
+              </p>
               {formError && (
                 <p className="error" role="alert">
                   {formError}
@@ -1249,13 +1389,7 @@ export function App() {
               <div className="dialog-actions">
                 <button className="button primary" disabled={busy || !objective.trim() || !chosen.length}>
                   <Sparkles size={15} />
-                  {busy
-                    ? 'Building brief…'
-                    : catalog?.mode === 'live'
-                      ? 'Generate API analysis'
-                      : live
-                        ? 'Run with OpenCode'
-                        : 'Generate sample brief'}
+                  {busy ? 'Building brief…' : 'Run analysis'}
                 </button>
               </div>
             </form>
@@ -1304,9 +1438,6 @@ export function App() {
       )}
     </div>
   )
-}
-function RadioWave() {
-  return <Radar size={18} />
 }
 function LaunchAtLogin() {
   const [enabled, setEnabled] = useState(false)

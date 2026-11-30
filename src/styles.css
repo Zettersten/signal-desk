@@ -1,7 +1,6 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: custom graphite · signature: orbital digest over a dense signal queue · v2.0.0 */
-/* Critique: Keep the orbital plate subordinate to triage; let the queue use the working space. */
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: custom graphite · signature: dense signal queue · v2.0.0 */
+/* Critique: Keep the signal queue close to its controls. */
 /* waive 24b: Compact spacing and optical icon alignment replace the 4px web scale. */
-/* waive 80: The orbital plate is a vector diagram, not a photographic substitute. */
 /* waive 39b: Full-width signal rows deliberately offer a larger target than standalone toolbar buttons. */
 :root {
   --analysis-orange: #f05a28;
@@ -24,11 +23,7 @@
   --accent: #a9c4ff;
   --accent-ink: #14223c;
   --active: #263755;
-  --digest: #1c293d;
   --diagram: #46658c;
-  --diagram-grid: #23354d;
-  --diagram-land: #30496b;
-  --diagram-strong: #6a92c3;
   --sky: #b9d7ff;
   --sky-bg: #263c57;
   --plum: #d9c6f7;
@@ -62,11 +57,7 @@
   --accent: #174b80;
   --accent-ink: #ffffff;
   --active: #d4e5fa;
-  --digest: #e5eef9;
   --diagram: #9ab0ca;
-  --diagram-grid: #cedceb;
-  --diagram-land: #b8cce4;
-  --diagram-strong: #53779e;
   --sky: #1b4e74;
   --sky-bg: #d9eaf7;
   --plum: #674078;
@@ -304,33 +295,6 @@ svg {
 .rail-bottom {
   margin-top: auto;
 }
-.profile {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-top: 15px;
-  padding: 13px 8px 4px;
-  box-shadow: 0 -1px var(--line);
-}
-.profile > span {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--control);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 700;
-}
-.profile strong,
-.profile small {
-  display: block;
-  font-size: 11px;
-}
-.profile small {
-  color: var(--muted);
-}
 main {
   overflow-y: auto;
   min-width: 0;
@@ -433,98 +397,6 @@ h1 {
 }
 .page-title .primary {
   height: 36px;
-}
-.digest {
-  position: relative;
-  isolation: isolate;
-  overflow: clip;
-  border-radius: 13px;
-  min-height: 172px;
-  background: var(--digest);
-  padding: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  align-items: flex-start;
-  margin-bottom: 23px;
-}
-.digest-body {
-  position: relative;
-}
-.digest-title {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-}
-.digest-title h2 {
-  font-size: 20px;
-  letter-spacing: -0.025em;
-  font-weight: 660;
-}
-.digest-icon {
-  display: grid;
-  place-items: center;
-  width: 27px;
-  height: 27px;
-  border-radius: 7px;
-  background: var(--active);
-  color: var(--accent);
-}
-.digest p {
-  color: var(--body);
-  margin: 6px 0 11px;
-}
-.digest-facts {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  color: var(--body);
-  font-size: 11px;
-}
-.digest-facts span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.digest-facts strong {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.digest-button {
-  background: var(--active);
-  color: var(--accent);
-  min-height: 31px;
-  z-index: 1;
-}
-.orbit-plate {
-  position: absolute;
-  z-index: -1;
-  right: -14px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: min(59%, 620px);
-  height: auto;
-  pointer-events: none;
-}
-.orbit-grid {
-  stroke: var(--diagram-grid);
-}
-.orbit-dim {
-  stroke: var(--diagram);
-}
-.orbit-land {
-  fill: var(--diagram-land);
-  stroke: var(--diagram);
-}
-.orbit-line {
-  stroke: var(--diagram-strong);
-}
-.orbit-point {
-  fill: var(--accent);
-}
-.orbit-faint {
-  stroke: var(--diagram-strong);
-  opacity: 0.65;
 }
 .queue-controls {
   display: flex;
@@ -1156,9 +1028,6 @@ html[data-surface='tray'] body {
   .rail-toggle.icon {
     display: inline-grid;
   }
-  .orbit-plate {
-    opacity: 0.57;
-  }
 }
 @media (max-width: 475px) {
   .content {
@@ -1180,12 +1049,6 @@ html[data-surface='tray'] body {
   }
   .page-title .primary {
     padding-inline: 7px;
-  }
-  .digest {
-    padding: 15px;
-  }
-  .orbit-plate {
-    opacity: 0.33;
   }
   .signal-row {
     gap: 5px;
@@ -1222,4 +1085,33 @@ html[data-surface='tray'] body {
   .overlay {
     backdrop-filter: none;
   }
+}
+.folder-nav {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+}
+.folder-nav .nav-item {
+  flex: 1;
+  min-width: 0;
+}
+.folder-nav .folder-options {
+  width: 24px;
+  height: 26px;
+}
+.folder-nav[data-folder-color='Blue'] .folder-glyph {
+  color: var(--blue);
+}
+.folder-nav[data-folder-color='Green'] .folder-glyph {
+  color: var(--mint);
+}
+.folder-nav[data-folder-color='Amber'] .folder-glyph {
+  color: var(--gold);
+}
+.folder-nav[data-folder-color='Purple'] .folder-glyph {
+  color: var(--plum);
+}
+.folder-nav[data-folder-color='Red'] .folder-glyph {
+  color: var(--danger);
 }

@@ -1,28 +1,43 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Bookmark, Clipboard, Highlighter, Quote } from 'lucide-react'
+import { ArrowUpRight, Bookmark, Clipboard, Highlighter, Quote, Search, Trash2 } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
 import { exportBrief, signalBrief } from '../export'
 import { useIntelligence } from '../catalog'
-import type { Catalog, Signal } from '../data'
+import type { Signal } from '../data'
 import {
   excerptFromOffsets,
   paragraphSegments,
   saveHighlight,
+  deleteHighlight,
   useHighlights,
   type Excerpt,
   type Highlight,
 } from '../highlights'
 import { useLocal, type RecordNotes } from '../local'
 import { copyText, desktop, openDetail, openWorkspace, setReaderTitle } from '../native'
+import { handleListNavigation } from '../desktop-keys'
+import { RowMenu } from '../ui'
 import { WebsiteButton } from './Profiles'
 
 export function Scrapbook() {
   const { entries, error, loading } = useHighlights()
   const [query, setQuery] = useState('')
   const [openError, setOpenError] = useState(false)
-  const shown = entries.filter((h) =>
-    `${h.quote} ${h.note} ${h.recordTitle}`.toLowerCase().includes(query.trim().toLowerCase()),
+  const [notesOnly, setNotesOnly] = useState(false)
+  const [oldest, setOldest] = useState(false)
+  const [deleting, setDeleting] = useState<Highlight | null>(null)
+  const [working, setWorking] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const shown = entries.filter(
+    (h) =>
+      (!notesOnly || h.note.trim()) &&
+      `${h.quote} ${h.note} ${h.recordTitle}`.toLowerCase().includes(query.trim().toLowerCase()),
   )
+  if (oldest) shown.reverse()
+  const open = (h: Highlight) => {
+    setOpenError(false)
+    void openDetail('highlight', h.id).catch(() => setOpenError(true))
+  }
   return (
     <div className="library-content scrapbook">
       <header className="library-heading">
@@ -34,15 +49,57 @@ export function Scrapbook() {
           <p>A scrapbook of quoted evidence and your notes.</p>
         </div>
       </header>
-      <label className="library-search directory-search">
-        <input
-          type="search"
-          aria-label="Search highlights"
-          placeholder="Search quotes, notes and records"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
+      <div className="scrapbook-toolbar">
+        <label className="library-search">
+          <Search size={15} />
+          <input
+            type="search"
+            aria-label="Search highlights"
+            placeholder="Search quotes, notes and records"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <label className="check-label">
+          <input type="checkbox" checked={notesOnly} onChange={(e) => setNotesOnly(e.target.checked)} /> With
+          notes
+        </label>
+        <select
+          aria-label="Sort highlights"
+          value={oldest ? 'oldest' : 'newest'}
+          onChange={(e) => setOldest(e.target.value === 'oldest')}
+        >
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </div>
+      <p className="reader-tip" role="status">
+        {feedback || `${shown.length} ${shown.length === 1 ? 'highlight' : 'highlights'}`}
+      </p>
+      {deleting && (
+        <div className="highlight-confirm" role="group" aria-label="Confirm highlight deletion">
+          <span>Delete this highlight and its note?</span>
+          <button className="button" disabled={working} onClick={() => setDeleting(null)}>
+            Cancel
+          </button>
+          <button
+            className="button error"
+            disabled={working}
+            onClick={() => {
+              setWorking(true)
+              void deleteHighlight(deleting.id)
+                .then(() => {
+                  setDeleting(null)
+                  setFeedback('Highlight deleted.')
+                })
+                .catch(() => setFeedback('Could not delete the highlight.'))
+                .finally(() => setWorking(false))
+            }}
+          >
+            Delete permanently
+          </button>
+        </div>
+      )}
       {(error || openError) && (
         <p role="alert" className="error">
           {error || 'Could not open the highlight window.'}
@@ -53,29 +110,48 @@ export function Scrapbook() {
         <p className="library-empty">
           {entries.length
             ? 'No highlights match your search.'
-            : 'Select text in any record and choose Save highlight to start your scrapbook.'}
+            : 'Select text in a record, then right-click and choose Add to Highlights.'}
         </p>
       )}
-      <ul className="scrapbook-list">
+      <ul className="scrapbook-list" onKeyDown={handleListNavigation}>
         {shown.map((h) => (
-          <li key={h.id}>
-            <button
-              onClick={() => {
-                setOpenError(false)
-                void openDetail('highlight', h.id).catch(() => setOpenError(true))
-              }}
-            >
-              <Quote size={17} />
-              <span>
-                <strong>{h.quote}</strong>
-                <small>
-                  {h.recordTitle} / {h.createdAt.slice(0, 10)}
-                </small>
-                {h.note && <span className="scrap-note">{h.note}</span>}
-              </span>
-              <ArrowUpRight size={15} />
-            </button>
-          </li>
+          <RowMenu
+            key={h.id}
+            actions={[
+              { label: 'Open Highlight', run: () => open(h) },
+              {
+                label: 'Copy Quote',
+                run: () => {
+                  void copyText(h.quote)
+                    .then(() => setFeedback('Quote copied.'))
+                    .catch(() => setFeedback('Could not copy the quote.'))
+                },
+              },
+              {
+                label: 'Open Source Record',
+                run: () => {
+                  void openDetail('record', h.recordId, h.id).catch(() =>
+                    setFeedback('Could not open the source record.'),
+                  )
+                },
+              },
+              { label: 'Delete Highlight…', run: () => setDeleting(h) },
+            ]}
+          >
+            <li>
+              <button data-list-row onClick={() => open(h)}>
+                <Quote size={17} />
+                <span>
+                  <strong>{h.quote}</strong>
+                  <small>
+                    {h.recordTitle} <time dateTime={h.createdAt}>{h.createdAt.slice(0, 10)}</time>
+                  </small>
+                  {h.note && <span className="scrap-note">{h.note}</span>}
+                </span>
+                <ArrowUpRight size={15} />
+              </button>
+            </li>
+          </RowMenu>
         ))}
       </ul>
     </div>
@@ -84,22 +160,26 @@ export function Scrapbook() {
 
 export function RecordWindow({ id, quoteId }: { id: string; quoteId?: string }) {
   const source = useIntelligence()
-  const [catalog, setCatalog] = useState<Catalog>()
+  const [record, setRecord] = useState<Signal | null>()
   const [error, setError] = useState('')
   const [target, setTarget] = useState(quoteId)
-  const record = catalog?.records.find((r) => r.id === id)
   useEffect(() => {
     const abort = new AbortController()
-    void source
-      .loadCatalog(abort.signal)
+    setError('')
+    setRecord(undefined)
+    const load = source.loadRecord
+      ? source.loadRecord(id, abort.signal)
+      : source.loadCatalog(abort.signal).then((data) => data.records.find((r) => r.id === id) ?? null)
+    void load
       .then((data) => {
-        if (!abort.signal.aborted) setCatalog(data)
+        if (!abort.signal.aborted) setRecord(data)
       })
-      .catch(() => {
-        if (!abort.signal.aborted) setError('Could not load this record. Close the window and try again.')
+      .catch((cause: unknown) => {
+        if (!abort.signal.aborted)
+          setError(cause instanceof Error ? cause.message : 'Could not load this record.')
       })
     return () => abort.abort()
-  }, [source])
+  }, [source, id])
   useEffect(() => {
     if (!desktop) return
     let active = true
@@ -128,7 +208,7 @@ export function RecordWindow({ id, quoteId }: { id: string; quoteId?: string }) 
         <Article record={record} target={target} />
       ) : (
         <p className="library-empty" role="status">
-          {catalog ? 'This record is not in the catalog.' : 'Loading record…'}
+          {record === null ? 'This record is not in the catalog.' : 'Loading record…'}
         </p>
       )}
     </main>
@@ -181,14 +261,14 @@ function Article({ record, target }: { record: Signal; target?: string }) {
     document.addEventListener('selectionchange', readSelection)
     return () => document.removeEventListener('selectionchange', readSelection)
   }, [record])
-  async function capture() {
-    if (!selected || saving) return
+  async function capture(excerpt = selected) {
+    if (!excerpt || saving) return
     const existing = saved.find(
       (h) =>
-        h.paragraphId === selected.paragraphId &&
-        h.start === selected.start &&
-        h.end === selected.end &&
-        h.quote === selected.quote,
+        h.paragraphId === excerpt.paragraphId &&
+        h.start === excerpt.start &&
+        h.end === excerpt.end &&
+        h.quote === excerpt.quote,
     )
     if (existing) {
       setFeedback('This quote is already in Highlights.')
@@ -197,7 +277,7 @@ function Article({ record, target }: { record: Signal; target?: string }) {
     setSaving(true)
     try {
       await saveHighlight({
-        ...selected,
+        ...excerpt,
         id: crypto.randomUUID(),
         recordId: record.id,
         recordTitle: record.title,
@@ -243,7 +323,7 @@ function Article({ record, target }: { record: Signal; target?: string }) {
           onClick={() => void capture()}
         >
           <Highlighter size={15} />
-          {saving ? 'Saving…' : 'Save highlight'}
+          {saving ? 'Saving…' : 'Add to Highlights'}
         </button>
       </div>
       <article className="reader-paper">
@@ -269,33 +349,49 @@ function Article({ record, target }: { record: Signal; target?: string }) {
             <span>{record.importance}% importance</span>
           </div>
         </header>
-        <div className="article-body" ref={prose}>
-          {record.paragraphs.map((paragraph) => {
-            const seen = new Set<string>()
-            return (
-              <p key={paragraph.id} data-paragraph={paragraph.id}>
-                {paragraphSegments(paragraph, saved).map((segment) => {
-                  const anchors = segment.highlights.filter((id) => !seen.has(id))
-                  anchors.forEach((id) => seen.add(id))
-                  return segment.highlights.length ? (
-                    <mark
-                      key={segment.start}
-                      className={target && segment.highlights.includes(target) ? 'target-quote' : ''}
-                    >
-                      {anchors.map((id) => (
-                        <span key={id} id={`quote-${id}`} className="quote-anchor" />
-                      ))}
-                      {segment.text}
-                    </mark>
-                  ) : (
-                    <span key={segment.start}>{segment.text}</span>
-                  )
-                })}
-              </p>
-            )
-          })}
-        </div>
-        <p className="reader-tip">Select text within one paragraph to save a quote.</p>
+        <RowMenu
+          actions={
+            selected
+              ? [
+                  { label: 'Add to Highlights', disabled: saving, run: () => void capture(selected) },
+                  {
+                    label: 'Copy Selected Text',
+                    run: () => doAction(copyText(selected.quote), 'Could not copy the selection.'),
+                  },
+                ]
+              : []
+          }
+        >
+          <div className="article-body" ref={prose}>
+            {record.paragraphs.map((paragraph) => {
+              const seen = new Set<string>()
+              return (
+                <p key={paragraph.id} data-paragraph={paragraph.id}>
+                  {paragraphSegments(paragraph, saved).map((segment) => {
+                    const anchors = segment.highlights.filter((id) => !seen.has(id))
+                    anchors.forEach((id) => seen.add(id))
+                    return segment.highlights.length ? (
+                      <mark
+                        key={segment.start}
+                        className={target && segment.highlights.includes(target) ? 'target-quote' : ''}
+                      >
+                        {anchors.map((id) => (
+                          <span key={id} id={`quote-${id}`} className="quote-anchor" />
+                        ))}
+                        {segment.text}
+                      </mark>
+                    ) : (
+                      <span key={segment.start}>{segment.text}</span>
+                    )
+                  })}
+                </p>
+              )
+            })}
+          </div>
+        </RowMenu>
+        <p className="reader-tip">
+          Select text within one paragraph, then right-click to add it to Highlights.
+        </p>
         {target &&
           !loading &&
           !record.paragraphs.some((paragraph) =>
@@ -384,10 +480,24 @@ function HighlightEditor({ entry }: { entry: Highlight }) {
   const [note, setNote] = useState(entry.note)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  async function remove() {
+    if (busy || deleting) return
+    setDeleting(true)
+    setStatus('')
+    try {
+      await deleteHighlight(entry.id)
+      if (!desktop) window.close()
+    } catch {
+      setStatus('Could not delete the highlight. Try again.')
+      setDeleting(false)
+    }
+  }
   return (
     <article className="reader-paper">
       <h1>Highlight</h1>
-      <blockquote>{entry.quote}</blockquote>
+      <blockquote className="saved-quotation">{entry.quote}</blockquote>
       <p className="reader-tip">
         {entry.recordTitle} / {entry.createdAt.slice(0, 10)}
       </p>
@@ -416,8 +526,9 @@ function HighlightEditor({ entry }: { entry: Highlight }) {
       <form
         onSubmit={(e) => {
           e.preventDefault()
+          if (busy || confirmDelete || deleting) return
           setBusy(true)
-          void saveHighlight({ ...entry, note })
+          void saveHighlight({ ...entry, note }, true)
             .then(() => setStatus('Note saved.'))
             .catch(() => setStatus('Could not save the note.'))
             .finally(() => setBusy(false))
@@ -436,10 +547,35 @@ function HighlightEditor({ entry }: { entry: Highlight }) {
             placeholder="What does this quote support?"
           />
         </label>
-        <button className="button primary" disabled={busy || note === entry.note}>
+        <button
+          className="button primary"
+          disabled={busy || confirmDelete || deleting || note === entry.note}
+        >
           {busy ? 'Saving…' : 'Save note'}
         </button>
       </form>
+      <div className="article-links">
+        {confirmDelete ? (
+          <>
+            <span id="delete-highlight-warning">Delete this highlight and its saved note?</span>
+            <button className="button" disabled={deleting} onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </button>
+            <button
+              className="button error"
+              aria-describedby="delete-highlight-warning"
+              disabled={deleting}
+              onClick={() => void remove()}
+            >
+              {deleting ? 'Deleting…' : 'Delete permanently'}
+            </button>
+          </>
+        ) : (
+          <button className="button" disabled={busy} onClick={() => setConfirmDelete(true)}>
+            <Trash2 size={15} /> Delete highlight…
+          </button>
+        )}
+      </div>
       {status && (
         <p className="reader-tip" role="status">
           {status}

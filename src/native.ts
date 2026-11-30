@@ -43,7 +43,7 @@ export async function openWebsite(address: string) {
 }
 export type Brief = { title: string; text: string }
 export type BriefInput = { records: Signal[]; objective: string; audience: string; mode: string }
-export type Provider = { endpoint: string; model: string; token: string }
+export type Provider = { model: string; token: string }
 export function runResearch(input: BriefInput, provider: Provider) {
   return invoke<Brief>('run_research', { request: { ...input, ...provider } })
 }

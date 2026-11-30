@@ -5,7 +5,7 @@ import { closeDesktopWindow, desktop } from './native'
 import { App } from './App'
 import { httpIntelligenceSource, IntelligenceContext } from './catalog'
 import { MockHttpClient } from './mock/fixtures'
-import { apiTransport } from './api-transport'
+import { apiTransport, deployedApiOrigin } from './api-transport'
 import { localProfileHistory, trackedIntelligenceSource } from './profile-history'
 import { HighlightWindow, RecordWindow } from './library/Readers'
 import '@fontsource-variable/inter'
@@ -46,7 +46,8 @@ document.documentElement.dataset.surface =
   record || highlight ? 'reader' : params.has('tray') ? 'tray' : 'workspace'
 // The browser preview can load a second deterministic sample revision to demonstrate refresh history.
 const revision = import.meta.env.DEV && params.get('sampleRevision') === '2' ? 2 : 1
-const apiUrl = import.meta.env.VITE_SIGNAL_DESK_API_URL as string | undefined
+const apiSetting = import.meta.env.VITE_SIGNAL_DESK_API_URL as string | undefined
+const apiUrl = apiSetting === 'azure' ? deployedApiOrigin : apiSetting
 const transport = httpIntelligenceSource(apiUrl ? apiTransport(apiUrl) : new MockHttpClient(revision))
 const source =
   record || highlight || params.has('tray') || apiUrl

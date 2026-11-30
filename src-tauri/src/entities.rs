@@ -3,6 +3,8 @@ use std::{fs, io::Write, path::PathBuf};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+static HIGHLIGHT_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 80
@@ -173,7 +175,11 @@ pub async fn list_highlights(window: WebviewWindow) -> Result<Vec<Highlight>, St
 }
 
 #[tauri::command]
-pub async fn save_highlight(window: WebviewWindow, entry: Highlight) -> Result<(), String> {
+pub async fn save_highlight(
+    window: WebviewWindow,
+    entry: Highlight,
+    existing_only: Option<bool>,
+) -> Result<(), String> {
     from_library(&window)?;
     if !valid_id(&entry.id)
         || !valid_id(&entry.record_id)
@@ -189,10 +195,49 @@ pub async fn save_highlight(window: WebviewWindow, entry: Highlight) -> Result<(
         return Err("Invalid highlight".into());
     }
     let dir = location(window.app_handle())?;
-    tauri::async_runtime::spawn_blocking(move || write_highlight(dir, entry))
-        .await
-        .map_err(|_| "Could not save highlight")??;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = HIGHLIGHT_WRITES
+            .lock()
+            .map_err(|_| "Highlight storage unavailable")?;
+        if existing_only.unwrap_or(false) && !dir.join(format!("{}.json", entry.id)).is_file() {
+            return Err("This highlight was deleted.".into());
+        }
+        write_highlight(dir, entry)
+    })
+    .await
+    .map_err(|_| "Could not save highlight")??;
     let _ = window.app_handle().emit("highlights-changed", ());
+    Ok(())
+}
+
+fn remove_highlight(dir: &std::path::Path, id: &str) -> Result<(), String> {
+    if !valid_id(id) {
+        return Err("Invalid highlight ID".into());
+    }
+    match fs::remove_file(dir.join(format!("{id}.json"))) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("Could not delete the highlight".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn delete_highlight(window: WebviewWindow, id: String) -> Result<(), String> {
+    from_library(&window)?;
+    let dir = location(window.app_handle())?;
+    let label = format!("highlight-{id}");
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = HIGHLIGHT_WRITES
+            .lock()
+            .map_err(|_| "Highlight storage unavailable")?;
+        remove_highlight(&dir, &id)
+    })
+    .await
+    .map_err(|_| "Could not delete highlight")??;
+    let _ = window.app_handle().emit("highlights-changed", ());
+    if let Some(detail) = window.app_handle().get_webview_window(&label) {
+        let _ = detail.close();
+    }
     Ok(())
 }
 
@@ -233,6 +278,14 @@ mod tests {
         assert_eq!(
             stored,
             [new("first", "Reviewed"), new("other", "Different quote")]
+        );
+        let dir = root.path().join("highlights");
+        assert!(remove_highlight(&dir, "../other").is_err());
+        remove_highlight(&dir, "first").unwrap();
+        remove_highlight(&dir, "first").unwrap();
+        assert_eq!(
+            read_highlights(dir).unwrap(),
+            [new("other", "Different quote")]
         );
     }
 }
