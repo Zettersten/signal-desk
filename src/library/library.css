@@ -47,7 +47,7 @@
   object-fit: contain;
 }
 .entity-mark:has(img) {
-  background: var(--ink);
+  background: var(--raised);
 }
 .company-overview .website-action {
   margin-top: 8px;
@@ -297,8 +297,14 @@
   color: var(--body);
   white-space: pre-wrap;
 }
-.reader-window {
+.reader-frame {
+  display: flex;
+  flex-direction: column;
   height: 100vh;
+}
+.reader-window {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 .reader-window > .library-empty {

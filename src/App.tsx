@@ -55,6 +55,7 @@ import {
   copyText,
   closeDesktopWindow,
   desktop,
+  macOS,
   openExternal,
   openDetail,
   openWorkspace,
@@ -68,7 +69,6 @@ import { TitleBar } from './TitleBar'
 
 const params = new URLSearchParams(location.search)
 const compact = params.has('tray')
-const macOS = navigator.platform.includes('Mac')
 const searchShortcut = macOS ? '⌘ K' : 'Ctrl K'
 type Panel = 'settings' | 'analysis' | 'folder' | 'share' | 'help' | 'quick' | null
 const domainIcons = [Radar, Activity, Globe2, Activity, Satellite, Satellite, Activity]

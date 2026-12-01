@@ -2,6 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { Signal } from './data'
 
 export const desktop = isTauri()
+export const macOS = navigator.platform.includes('Mac')
 export function closeDesktopWindow() {
   return invoke('close_desktop_window')
 }

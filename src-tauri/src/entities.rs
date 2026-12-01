@@ -82,14 +82,19 @@ pub(crate) fn open_entity_window(
         } else {
             ("Signal Desk — Highlight", 548.0, 530.0)
         };
-        WebviewWindowBuilder::new(app, label, url)
+        let builder = WebviewWindowBuilder::new(app, label, url)
             .title(title)
             .inner_size(width, height)
             .min_inner_size(400.0, 360.0)
             .visible(visible)
-            .center()
-            .build()
-            .map_err(|e| e.to_string())?;
+            .center();
+        #[cfg(target_os = "macos")]
+        let builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.decorations(false);
+        builder.build().map_err(|e| e.to_string())?;
     }
     Ok(())
 }

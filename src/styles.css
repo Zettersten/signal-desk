@@ -1007,10 +1007,8 @@ html[data-surface='tray'] #root {
   align-items: center;
   padding: 10px 10px 4px 14px;
 }
-.mini header strong {
+.mini header .brand-lockup {
   margin-right: auto;
-  font-size: 13px;
-  font-weight: 620;
 }
 .mini-heading {
   display: flex;
@@ -1060,6 +1058,10 @@ html[data-surface='tray'] #root {
   text-overflow: ellipsis;
   font-weight: 610;
   font-size: 12px;
+}
+.mini :focus,
+.mini :focus-visible {
+  outline: none;
 }
 .mini footer {
   display: flex;

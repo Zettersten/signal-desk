@@ -1,7 +1,7 @@
 {
   "identifier": "desktop",
   "description": "Local Signal Desk windows.",
-  "windows": ["workspace", "inbox"],
+  "windows": ["workspace", "inbox", "record-*", "highlight-*"],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",

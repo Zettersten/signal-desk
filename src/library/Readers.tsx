@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Bookmark, Clipboard, Highlighter, Quote, Search, Trash2 } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
 import { exportBrief, signalBrief } from '../export'
@@ -14,10 +14,20 @@ import {
   type Highlight,
 } from '../highlights'
 import { useLocal, type RecordNotes } from '../local'
-import { copyText, desktop, openDetail, openWorkspace, setReaderTitle } from '../native'
+import { copyText, desktop, macOS, openDetail, openWorkspace, setReaderTitle } from '../native'
+import { TitleBar } from '../TitleBar'
 import { handleListNavigation } from '../desktop-keys'
 import { RowMenu } from '../ui'
 import { WebsiteButton } from './Profiles'
+
+function ReaderFrame({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <div className="reader-frame">
+      {desktop && !macOS && <TitleBar />}
+      <main className={className}>{children}</main>
+    </div>
+  )
+}
 
 export function Scrapbook() {
   const { entries, error, loading } = useHighlights()
@@ -199,7 +209,7 @@ export function RecordWindow({ id, quoteId }: { id: string; quoteId?: string }) 
     }
   }, [])
   return (
-    <main className="reader-window">
+    <ReaderFrame className="reader-window">
       {error ? (
         <p className="library-empty" role="alert">
           {error}
@@ -211,7 +221,7 @@ export function RecordWindow({ id, quoteId }: { id: string; quoteId?: string }) 
           {record === null ? 'This record is not in the catalog.' : 'Loading record…'}
         </p>
       )}
-    </main>
+    </ReaderFrame>
   )
 }
 
@@ -461,7 +471,7 @@ export function HighlightWindow({ id }: { id: string }) {
   const { entries, error, loading } = useHighlights()
   const entry = entries.find((h) => h.id === id)
   return (
-    <main className="reader-window highlight-window">
+    <ReaderFrame className="reader-window highlight-window">
       {entry ? (
         <HighlightEditor key={id} entry={entry} />
       ) : (
@@ -469,7 +479,7 @@ export function HighlightWindow({ id }: { id: string }) {
           {error || (loading ? 'Loading highlight…' : 'This highlight is not in your scrapbook.')}
         </p>
       )}
-    </main>
+    </ReaderFrame>
   )
 }
 
