@@ -1,0 +1,12 @@
+{
+    "windows": [
+        {
+            "label": "main",
+            "visible": false
+        },
+        {
+            "label": "splashscreen",
+            "url": "/splashscreen"
+        }
+    ]
+}

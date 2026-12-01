@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "skills": {
+    "desktop-ui-design": {
+      "source": "bateau84/skills",
+      "commit": "ffc3a8e8c0705a06cc2381cc750c98ef386c05eb",
+      "sourceType": "github",
+      "skillPath": "skills/desktop-ui-design/SKILL.md",
+      "computedHash": "712b13375028198261bb92147ba90e648c27b89e52c7cf53fc904e2a7980cb55"
+    },
+    "tauri-ui-ux": {
+      "source": "NikolaKaplin/tauri-react-skills",
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "sourceType": "github",
+      "skillPath": "skills/tauri-ui-ux/SKILL.md",
+      "computedHash": "50521a4dd67bb337a7be19ec383908e21be5199b06793227a9e8b6f6b21f6bf1"
+    },
+    "tauridoc-window-ui": {
+      "source": "s-stude/claude-code-tauri-v2-skills",
+      "commit": "56817f4cc8d9154d516e1bbfdcd257cf1f5b0008",
+      "sourceType": "github",
+      "skillPath": "skills/tauridoc-window-ui/SKILL.md",
+      "computedHash": "06b7bc7d6cfcc1b1973f4a7698ba940eb041c631cea885c7602c46897a42908f"
+    }
+  }
+}

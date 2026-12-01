@@ -22,11 +22,15 @@
     "docx": "^9",
     "jspdf": "^4",
     "lucide-react": "^0.577",
+    "overlayscrollbars": "^2.17.1",
+    "overlayscrollbars-react": "^0.5.8",
     "pptxgenjs": "4.0.0",
     "react": "^19",
     "react-dom": "^19"
   },
-  "overrides": { "image-size": "2.1.0" },
+  "overrides": {
+    "image-size": "2.1.0"
+  },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",

@@ -3,8 +3,13 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import * as Context from '@radix-ui/react-context-menu'
 import * as Dialog from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
+import type { PartialOptions } from 'overlayscrollbars'
+import { OverlayScrollbarsComponent } from 'overlayscrollbars-react'
 
 export type Action = { label: string; run: () => void; icon?: ReactNode; disabled?: boolean }
+export const scrollbarOptions: PartialOptions = {
+  scrollbars: { theme: 'os-theme-dark', autoHide: 'leave', autoHideDelay: 600, clickScroll: true },
+}
 export function Menu({ trigger, actions }: { trigger: ReactNode; actions: Action[] }) {
   return (
     <Dropdown.Root>
@@ -60,14 +65,18 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="dialog">
-          <Dialog.Title>{title}</Dialog.Title>
-          <Dialog.Description className="dialog-description">{subtitle}</Dialog.Description>
+          <div className="dialog-head">
+            <Dialog.Title>{title}</Dialog.Title>
+            <Dialog.Description className="dialog-description">{subtitle}</Dialog.Description>
+          </div>
           <Dialog.Close asChild>
             <button className="icon dialog-close" aria-label="Close dialog">
               <X size={17} />
             </button>
           </Dialog.Close>
-          {children}
+          <OverlayScrollbarsComponent className="dialog-body" options={scrollbarOptions}>
+            {children}
+          </OverlayScrollbarsComponent>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

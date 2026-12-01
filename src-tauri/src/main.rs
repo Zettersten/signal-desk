@@ -354,7 +354,12 @@ fn research_worker_path(
 fn main() {
     let context = tauri::generate_context!();
     let startup_smoke = std::env::args().any(|arg| arg == "--startup-smoke");
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Windows and Linux use the workspace's own title bar, so drop the native menu bar.
+    // macOS keeps its default menu, which provides the standard copy and paste shortcuts.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.menu(|app| tauri::menu::Menu::new(app));
+    let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|arg| arg == "--background") {
                 show_inbox(app, None);

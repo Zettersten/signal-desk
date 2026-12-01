@@ -46,7 +46,9 @@ import {
   type Provider,
 } from './native'
 import { exportBrief, signalBrief, type Format } from './export'
-import { Menu, Modal, OrbitPlate, RowMenu, type Action } from './ui'
+import { OverlayScrollbarsComponent } from 'overlayscrollbars-react'
+import { Menu, Modal, OrbitPlate, RowMenu, scrollbarOptions, type Action } from './ui'
+import { TitleBar } from './TitleBar'
 
 const params = new URLSearchParams(location.search)
 const compact = params.has('tray')
@@ -345,26 +347,20 @@ export function App() {
     return (
       <section className="mini">
         <header>
-          <span className="brand-icon">
-            <Radar size={20} />
-          </span>
-          <div>
-            <strong>Signal Desk</strong>
-            <span>Competitive inbox</span>
-          </div>
+          <strong>Signal Desk</strong>
           <button
             className="icon"
             title="Open workspace"
             aria-label="Open workspace"
             onClick={() => void openWorkspace()}
           >
-            <SquareArrowOutUpRight size={16} />
+            <SquareArrowOutUpRight size={15} />
           </button>
         </header>
         <div className="mini-heading">
           Latest signals <span>Sample feed</span>
         </div>
-        <div className="mini-list">
+        <OverlayScrollbarsComponent element="div" className="mini-list" options={scrollbarOptions}>
           {loading && <p className="mini-empty">Loading signals…</p>}
           {feedError && (
             <button className="button" onClick={() => void reload()}>
@@ -390,10 +386,10 @@ export function App() {
               <Importance row={row} />
             </button>
           ))}
-        </div>
+        </OverlayScrollbarsComponent>
         <footer>
-          <button className="button" onClick={() => void openWorkspace()}>
-            More signals <ArrowRight size={15} />
+          <button className="text-button" onClick={() => void openWorkspace()}>
+            More signals <ArrowRight size={14} />
           </button>
         </footer>
       </section>
@@ -418,8 +414,13 @@ export function App() {
   }
   return (
     <div className="shell">
-      <aside className={`rail ${railOpen ? 'rail-open' : ''}`}>
-        <div className="brand" data-tauri-drag-region>
+      {desktop && <TitleBar />}
+      <OverlayScrollbarsComponent
+        element="aside"
+        className={`rail ${railOpen ? 'rail-open' : ''}`}
+        options={scrollbarOptions}
+      >
+        <div className="brand">
           <span className="brand-icon">
             <Radar size={23} />
           </span>
@@ -490,8 +491,8 @@ export function App() {
             </div>
           </div>
         </div>
-      </aside>
-      <main>
+      </OverlayScrollbarsComponent>
+      <OverlayScrollbarsComponent element="main" options={scrollbarOptions}>
         <header className="topbar" data-tauri-drag-region>
           <div className="crumb">
             <button
@@ -796,7 +797,7 @@ export function App() {
             <span>Digests at 8:00 AM, 11:00 AM and 4:00 PM local time</span>
           </footer>
         </div>
-      </main>
+      </OverlayScrollbarsComponent>
       {detail && !panel && (
         <Modal
           title={detail.title}
