@@ -9,9 +9,10 @@
         "minWidth": 640,
         "minHeight": 500,
         "visible": false,
-        "center": true,
-        "titleBarStyle": "Overlay",
-        "hiddenTitle": true
+        "decorations": false,
+        "transparent": true,
+        "shadow": true,
+        "center": true
       },
       {
         "label": "inbox",
@@ -25,8 +26,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "transparent": true,
-        "shadow": true,
-        "windowEffects": { "effects": ["popover"], "state": "active", "radius": 13 }
+        "shadow": true
       }
     ]
   },

@@ -1,10 +1,11 @@
 import { createRoot } from 'react-dom/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { invoke } from '@tauri-apps/api/core'
+import { Toaster } from 'sonner'
 import { installDesktopZoom } from './desktop-zoom'
 import { closeDesktopWindow, desktop } from './native'
 import { App } from './App'
 import { httpIntelligenceSource, IntelligenceContext } from './catalog'
-import { MockHttpClient } from './mock/fixtures'
 import { apiTransport, deployedApiOrigin } from './api-transport'
 import { localProfileHistory, trackedIntelligenceSource } from './profile-history'
 import { HighlightWindow, RecordWindow } from './library/Readers'
@@ -43,15 +44,18 @@ if (desktop) {
       }
     })
 }
+if (desktop)
+  void invoke<string>('window_material')
+    .then((material) => {
+      document.documentElement.dataset.material = material
+    })
+    .catch(() => undefined)
 document.documentElement.dataset.surface =
   record || highlight ? 'reader' : params.has('tray') ? 'tray' : 'workspace'
-// The browser preview can load a second deterministic sample revision to demonstrate refresh history.
-const revision = import.meta.env.DEV && params.get('sampleRevision') === '2' ? 2 : 1
-const apiSetting = import.meta.env.VITE_SIGNAL_DESK_API_URL as string | undefined
-const apiUrl = apiSetting === 'azure' ? deployedApiOrigin : apiSetting
-const transport = httpIntelligenceSource(apiUrl ? apiTransport(apiUrl) : new MockHttpClient(revision))
+const apiUrl = (import.meta.env.VITE_SIGNAL_DESK_API_URL as string | undefined) || deployedApiOrigin
+const transport = httpIntelligenceSource(apiTransport(apiUrl))
 const source =
-  record || highlight || params.has('tray') || apiUrl
+  record || highlight || params.has('tray')
     ? transport
     : trackedIntelligenceSource(
         transport,
@@ -70,5 +74,6 @@ createRoot(document.getElementById('root')!).render(
     ) : (
       <App />
     )}
+    <Toaster position="bottom-right" offset={20} visibleToasts={3} />
   </IntelligenceContext.Provider>,
 )

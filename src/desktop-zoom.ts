@@ -17,16 +17,27 @@ export function installDesktopZoom(reader: boolean) {
     /* No stored preference. */
   }
   const apply = () => void invoke('set_desktop_zoom', { percent: zoom }).catch(() => undefined)
-  apply()
-  void listen<string>('desktop-zoom', ({ payload }) => {
-    zoom = nextZoom(zoom, payload)
+  const step = (direction: string) => {
+    zoom = nextZoom(zoom, direction)
     apply()
     try {
       localStorage.setItem(key, String(zoom))
     } catch {
       /* Keep the live zoom. */
     }
-  })
+  }
+  apply()
+  void listen<string>('desktop-zoom', ({ payload }) => step(payload))
     .then((stop) => addEventListener('pagehide', stop, { once: true }))
     .catch(() => undefined)
+  // Reader windows have no menu bar, so their zoom shortcuts are handled here.
+  if (reader)
+    addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      const direction =
+        e.key === '=' || e.key === '+' ? 'in' : e.key === '-' ? 'out' : e.key === '0' ? 'reset' : undefined
+      if (!direction) return
+      e.preventDefault()
+      step(direction)
+    })
 }

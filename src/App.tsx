@@ -66,10 +66,13 @@ import { exportBrief, signalBrief, type Format } from './export'
 import { OverlayScrollbarsComponent, type OverlayScrollbarsComponentRef } from 'overlayscrollbars-react'
 import { Menu, Modal, RowMenu, scrollbarOptions, type Action } from './ui'
 import { TitleBar } from './TitleBar'
+import { notify, type NoticeAction } from './notify'
+import { WordmarkIntro } from './WordmarkIntro'
 
 const params = new URLSearchParams(location.search)
 const compact = params.has('tray')
 const searchShortcut = macOS ? '⌘ K' : 'Ctrl K'
+const recordDragType = 'application/x-signal-desk-record'
 type Panel = 'settings' | 'analysis' | 'folder' | 'share' | 'help' | 'quick' | null
 const domainIcons = [Radar, Activity, Globe2, Activity, Satellite, Satellite, Activity]
 const formats: Format[] = ['PDF', 'Word', 'PowerPoint']
@@ -125,7 +128,6 @@ export function App() {
   const [navigation, navigate] = useReducer(navigateHistory, params.get('view') || lastView, workspaceHistory)
   const nav = navigation.current
   const [recent, setRecent] = useLocal<string[]>('signal.recent-records', [])
-  const [exportNotice, setExportNotice] = useState(false)
   const [quick, setQuick] = useState('All signals')
   const [order, setOrder] = useState<Order>('Latest first')
   const [query, setQuery] = useState('')
@@ -144,20 +146,25 @@ export function App() {
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
   const [brief, setBrief] = useState<Brief | null>(null)
-  const [toast, setToast] = useState('')
   const [railOpen, setRailOpen] = useState(false)
+  const [draggedRecord, setDraggedRecord] = useState<string | null>(null)
+  const [dropFolder, setDropFolder] = useState<string | null>(null)
   const firstInboxRow = useRef<HTMLButtonElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const pendingFind = useRef(false)
   const mainPane = useRef<OverlayScrollbarsComponentRef<'main'>>(null)
-  const toastTimer = useRef<number>(0)
   const tell = (message: string) => {
-    setToast(message)
-    clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(
-      () => setToast(''),
-      desktop && message.endsWith(' exported') ? 9000 : 3500,
-    )
+    const showFile: NoticeAction | undefined =
+      desktop && message.endsWith(' exported')
+        ? {
+            label: 'Show file',
+            run: () => void invoke('reveal_last_export').catch(() => tell('Could not show the exported file.')),
+          }
+        : undefined
+    notify(message, {
+      action: showFile,
+      tone: /^(Could not|Clipboard unavailable)/.test(message) ? 'error' : 'status',
+    })
   }
   const changeNote = (id: string, fn: (previous: Notes[string]) => Notes[string]) =>
     setNotes((prev) => ({ ...prev, [id]: fn(prev[id] ?? {}) }))
@@ -292,8 +299,14 @@ export function App() {
   const toggle = (id: string) =>
     setSelected((old) => (old.includes(id) ? old.filter((key) => key !== id) : [...old, id]))
   const bookmark = (id: string) => {
-    changeNote(id, (old) => ({ ...old, saved: !old.saved }))
-    tell(notes[id]?.saved ? 'Removed from Read later' : 'Saved to Read later')
+    const wasSaved = !!notes[id]?.saved
+    changeNote(id, (old) => ({ ...old, saved: !wasSaved }))
+    notify(wasSaved ? 'Removed from Read later' : 'Saved to Read later', {
+      action: {
+        label: 'Undo',
+        run: () => changeNote(id, (old) => ({ ...old, saved: wasSaved })),
+      },
+    })
   }
   const readRow = (id: string) => {
     changeNote(id, (old) => ({ ...old, read: true }))
@@ -406,7 +419,6 @@ export function App() {
     void exportBrief(doc, format)
       .then((saved) => {
         if (saved) {
-          setExportNotice(desktop)
           tell(`${format} exported`)
         }
       })
@@ -463,6 +475,15 @@ export function App() {
       folders: exists ? old.folders?.filter((f) => f !== folder.id) : [...(old.folders ?? []), folder.id],
     }))
     tell(exists ? `Removed from ${folder.name}` : `Added to ${folder.name}`)
+  }
+  // Dropping only adds: a drop never removes a story from a folder it is already in.
+  const addToFolder = (id: string, folder: DeskFolder) => {
+    if (notes[id]?.folders?.includes(folder.id)) {
+      tell(`Already in ${folder.name}`)
+      return
+    }
+    changeNote(id, (old) => ({ ...old, folders: [...(old.folders ?? []), folder.id] }))
+    tell(`Added to ${folder.name}`)
   }
   const rowActions = (row: Signal): Action[] => [
     {
@@ -579,9 +600,17 @@ export function App() {
           >
             <SquareArrowOutUpRight size={16} />
           </button>
+          <button
+            className="icon"
+            title="Close inbox"
+            aria-label="Close inbox"
+            onClick={() => void invoke('hide_inbox')}
+          >
+            <X size={15} />
+          </button>
         </header>
         <div className="mini-heading">
-          Latest signals {catalog?.mode === 'sample' && <span>Sample data</span>}
+          Latest signals
         </div>
         <OverlayScrollbarsComponent
           element="div"
@@ -590,11 +619,6 @@ export function App() {
           onKeyDown={handleListNavigation}
         >
           {loading && <p className="mini-empty">Loading signals…</p>}
-          {toast && (
-            <p role="status" className="mini-empty">
-              {toast}
-            </p>
-          )}
           {feedError && (
             <>
               <p className="mini-empty" role="alert">
@@ -672,8 +696,7 @@ export function App() {
   }
   return (
     <div className="shell">
-      {desktop && !macOS && <TitleBar />}
-      <div className="mac-title-drag" data-tauri-drag-region aria-hidden="true" />
+      {desktop && <TitleBar />}
       <OverlayScrollbarsComponent
         element="aside"
         id="workspace-sidebar"
@@ -681,11 +704,13 @@ export function App() {
         options={scrollbarOptions}
       >
         <div className="brand" data-tauri-drag-region>
-          <div className="brand-lockup">
-            <img className="wordmark-dark" src={wordmark} alt="Signal Desk" />
-            <img className="wordmark-light" src={lightWordmark} alt="Signal Desk" />
-            <span>HawkEye 360</span>
-          </div>
+          <WordmarkIntro ready={!loading}>
+            <div className="brand-lockup">
+              <img className="wordmark-dark" src={wordmark} alt="Signal Desk" />
+              <img className="wordmark-light" src={lightWordmark} alt="Signal Desk" />
+              <span>HawkEye 360</span>
+            </div>
+          </WordmarkIntro>
         </div>
         <nav aria-label="Workspace navigation">
           <div className="nav-group">
@@ -709,6 +734,7 @@ export function App() {
           <div className="nav-group">
             <div className="nav-label">
               Folders{' '}
+              {draggedRecord && <span className="drop-hint">Drop to add</span>}
               <button
                 className="icon"
                 title="New folder"
@@ -726,7 +752,27 @@ export function App() {
                   { label: 'Delete Folder…', run: () => editFolder(folder, true) },
                 ]}
               >
-                <div className="folder-nav" data-folder-color={folder.color}>
+                <div
+                  className={`folder-nav ${dropFolder === folder.id ? 'drop-target' : ''}`}
+                  data-folder-color={folder.color}
+                  onDragOver={(event) => {
+                    if (!event.dataTransfer.types.includes(recordDragType)) return
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'copy'
+                    setDropFolder(folder.id)
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                      setDropFolder(null)
+                  }}
+                  onDrop={(event) => {
+                    if (!event.dataTransfer.types.includes(recordDragType)) return
+                    event.preventDefault()
+                    addToFolder(event.dataTransfer.getData(recordDragType), folder)
+                    setDropFolder(null)
+                    setDraggedRecord(null)
+                  }}
+                >
                   {sidebarItem(
                     `folder:${folder.id}`,
                     <Folder className="folder-glyph" />,
@@ -764,7 +810,7 @@ export function App() {
         options={scrollbarOptions}
       >
         <header className="topbar" data-tauri-drag-region>
-          <div className="crumb">
+          <div className="crumb" data-tauri-drag-region>
             <div className="history-controls">
               <button
                 className="icon"
@@ -828,7 +874,6 @@ export function App() {
             >
               <Bell size={17} />
             </button>
-            {catalog?.mode === 'sample' && <span className="sample-label">Sample data</span>}
           </div>
         </header>
         {library ? (
@@ -1032,7 +1077,17 @@ export function App() {
                 {rows.map((row) => (
                   <RowMenu key={row.id} actions={rowActions(row)}>
                     <article
-                      className={`signal-row ${selected.includes(row.id) && selecting ? 'selected' : ''}`}
+                      className={`signal-row ${selected.includes(row.id) && selecting ? 'selected' : ''} ${draggedRecord === row.id ? 'dragging' : ''} ${notes[row.id]?.read ? '' : 'unread'}`}
+                      draggable={!selecting}
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData(recordDragType, row.id)
+                        event.dataTransfer.effectAllowed = 'copy'
+                        setDraggedRecord(row.id)
+                      }}
+                      onDragEnd={() => {
+                        setDraggedRecord(null)
+                        setDropFolder(null)
+                      }}
                     >
                       {selecting && (
                         <input
@@ -1089,9 +1144,7 @@ export function App() {
               </div>
             </section>
             <footer className="workspace-footer">
-              <span>
-                {catalog?.mode === 'live' ? 'Intelligence catalog' : 'Sample intelligence for evaluation'}
-              </span>
+              <span>Intelligence catalog</span>
               <span>Digests at 8:00 AM, 11:00 AM and 4:00 PM local time</span>
             </footer>
           </div>
@@ -1215,7 +1268,7 @@ export function App() {
               )}
             </>
           ) : (
-            <p className="dialog-description">Built-in sample catalog. No server requests are made.</p>
+            <p className="dialog-description">No intelligence API connection is configured.</p>
           )}
           <NotificationSettings />
           {desktop && <LaunchAtLogin />}
@@ -1311,8 +1364,8 @@ export function App() {
           close={closePanel}
         >
           <p className="detail-summary">
-            This evaluation build uses fictional sample stories, even where competitor and publisher names are
-            real. Do not cite these records as verified events.
+            Records are attributed to their publishers and link to source material where available. Verify an
+            announcement at its source before citing it.
           </p>
           <p className="detail-summary">
             Search titles, summaries, publishers, companies and your tags with Ctrl+K or ⌘K.
@@ -1435,22 +1488,6 @@ export function App() {
             </button>
           </div>
         </Modal>
-      )}
-      {toast && (
-        <div className="toast">
-          <Activity size={16} />
-          <span role="status">{toast}</span>
-          {exportNotice && toast.endsWith(' exported') && (
-            <button
-              className="button"
-              onClick={() =>
-                void invoke('reveal_last_export').catch(() => tell('Could not show the exported file.'))
-              }
-            >
-              Show file
-            </button>
-          )}
-        </div>
       )}
     </div>
   )

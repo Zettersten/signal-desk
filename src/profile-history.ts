@@ -11,7 +11,6 @@ type Snapshot = Pick<
   | 'capabilities'
   | 'financials'
   | 'logo'
-  | 'logoKind'
   | 'image'
 >
 type Entry = { snapshot: Snapshot; changes: ProfileActivity[] }
@@ -58,7 +57,6 @@ function snapshot({
   capabilities,
   financials,
   logo,
-  logoKind,
   image,
 }: Competitor): Snapshot {
   return {
@@ -70,7 +68,6 @@ function snapshot({
     capabilities,
     financials,
     logo,
-    logoKind,
     image,
   }
 }
@@ -136,7 +133,6 @@ function describeChanges(before: Snapshot, after: Snapshot) {
     ['foundedYear', 'Founding year'],
     ['incorporated', 'Incorporation'],
     ['logo', 'Logo'],
-    ['logoKind', 'Logo attribution'],
     ['image', 'Profile image'],
   ] as const
   const changed = fields

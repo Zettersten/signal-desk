@@ -7,7 +7,7 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tauri-plugin-dialog = "2"
@@ -23,6 +23,7 @@ serde_json = "1"
 url = "2"
 tempfile = "3"
 tauri-plugin-window-state = "2"
+window-vibrancy = "0.8.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

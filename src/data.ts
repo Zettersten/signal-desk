@@ -25,7 +25,7 @@ export type Signal = {
   mark: string
   tone: string
   url?: string
-  sample: boolean
+  image?: { src: string; alt: string; caption: string }
 }
 export type Entity = {
   id: string
@@ -33,7 +33,6 @@ export type Entity = {
   mark: string
   tone: string
   logo?: string
-  logoKind?: 'sample' | 'official'
   website?: string
 }
 export type Capability = {
@@ -45,7 +44,7 @@ export type Capability = {
 export type Competitor = Entity & {
   overview: string
   foundedYear?: string
-  incorporated?: { date: string; detail?: string; source?: string; sample?: boolean }
+  incorporated?: { date: string; detail?: string; source?: string }
   image: { src: string; alt: string; caption: string }
   capabilities: Capability[]
   financials: { label: string; value?: string; period?: string; detail: string }[]
@@ -57,7 +56,7 @@ export type Catalog = {
   records: Signal[]
   competitors: Competitor[]
   publishers: Publisher[]
-  mode: 'sample' | 'live'
+  mode: 'live'
 }
 export type Order = 'Latest first' | 'Highest importance' | 'Company A–Z'
 export function sortSignals(records: Signal[], order: Order) {

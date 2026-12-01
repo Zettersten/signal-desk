@@ -3,6 +3,8 @@ use std::{fs, io::Write, path::PathBuf};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::window_design;
+
 static HIGHLIGHT_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn valid_id(id: &str) -> bool {
@@ -82,19 +84,21 @@ pub(crate) fn open_entity_window(
         } else {
             ("Signal Desk — Highlight", 548.0, 530.0)
         };
-        let builder = WebviewWindowBuilder::new(app, label, url)
+        let window = WebviewWindowBuilder::new(app, label, url)
             .title(title)
             .inner_size(width, height)
             .min_inner_size(400.0, 360.0)
             .visible(visible)
-            .center();
-        #[cfg(target_os = "macos")]
-        let builder = builder
-            .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true);
+            .transparent(!cfg!(target_os = "linux"))
+            .decorations(false)
+            .center()
+            .build()
+            .map_err(|e| e.to_string())?;
+        // The app menu is shared by every window on Windows and Linux. Reader windows are
+        // frameless there, so the menu bar would draw as a stray native strip.
         #[cfg(not(target_os = "macos"))]
-        let builder = builder.decorations(false);
-        builder.build().map_err(|e| e.to_string())?;
+        let _ = window.remove_menu();
+        window_design::apply_material(&window);
     }
     Ok(())
 }

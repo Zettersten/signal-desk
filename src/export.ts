@@ -6,7 +6,7 @@ export type Format = 'PDF' | 'Word' | 'PowerPoint' | 'Markdown'
 export function signalBrief(records: Signal[]): Brief {
   return {
     title: records.length === 1 ? records[0].title : 'Competitive signals',
-    text: `${records.some((record) => record.sample) ? 'Includes sample intelligence — not verified reporting.\n\n' : ''}${records.map((r) => `${r.company} | ${r.publisher} | ${r.category} | ${r.importance}% importance\n${r.title}\n${r.summary}${r.url ? `\n${r.url}` : ''}`).join('\n\n')}`,
+    text: `${records.map((r) => `${r.company} | ${r.publisher} | ${r.category} | ${r.importance}% importance\n${r.title}\n${r.summary}${r.url ? `\n${r.url}` : ''}`).join('\n\n')}`,
   }
 }
 async function saveFile(name: string, blob: Blob) {

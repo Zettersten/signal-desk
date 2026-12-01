@@ -6,11 +6,7 @@ import { openWebsite } from '../native'
 export function EntityMark({ entity }: { entity: Entity }) {
   const [failedLogo, setFailedLogo] = useState<string>()
   return (
-    <span
-      className={`mark entity-mark ${entity.tone}`}
-      aria-hidden="true"
-      title={entity.logoKind === 'sample' ? 'Illustrative profile mark, not an official logo' : undefined}
-    >
+    <span className={`mark entity-mark ${entity.tone}`} aria-hidden="true">
       {entity.logo && entity.logo !== failedLogo ? (
         <img src={entity.logo} alt="" onError={() => setFailedLogo(entity.logo)} />
       ) : (
@@ -123,12 +119,10 @@ export function RecordTable({ rows, open }: { rows: Signal[]; open: (id: string)
 
 function CompanyDetails({
   company,
-  sample,
   historyUnavailable,
   open,
 }: {
   company: Competitor
-  sample: boolean
   historyUnavailable: boolean
   open: (id: string) => void
 }) {
@@ -145,7 +139,7 @@ function CompanyDetails({
                 <dd>{company.foundedYear}</dd>
               </>
             )}
-            <dt>{company.incorporated?.sample ? 'Example incorporation date' : 'Legal incorporation'}</dt>
+            <dt>Legal incorporation</dt>
             <dd>{company.incorporated?.date ?? 'Not verified'}</dd>
           </dl>
           {company.incorporated?.detail && <p>{company.incorporated.detail}</p>}
@@ -162,11 +156,7 @@ function CompanyDetails({
         <div className="library-section-head">
           <div>
             <h2>Capabilities</h2>
-            <p>
-              {sample
-                ? 'Illustrative coverage, not an operational assessment.'
-                : 'Product and market coverage.'}
-            </p>
+            <p>Product and market coverage.</p>
           </div>
         </div>
         <table className="library-table">
@@ -197,11 +187,7 @@ function CompanyDetails({
         <div className="library-section-head">
           <div>
             <h2>Financials</h2>
-            <p>
-              {sample
-                ? 'Figures shown are fictional examples, not market data.'
-                : 'Reported figures by period.'}
-            </p>
+            <p>Reported figures by period.</p>
           </div>
         </div>
         <table className="library-table">
@@ -313,14 +299,7 @@ export function Profiles({
           <EntityMark key={entity.id} entity={entity} />
           <div>
             <h1>{entity.name}</h1>
-            <p>
-              {company
-                ? catalog.mode === 'sample'
-                  ? 'Sample competitor profile'
-                  : 'Competitor profile'
-                : 'Publisher'}
-              {entity.logoKind === 'sample' && ' · Illustrative mark'}
-            </p>
+            <p>{company ? 'Competitor profile' : 'Publisher'}</p>
           </div>
           {entity.website && (
             <WebsiteButton
@@ -332,7 +311,6 @@ export function Profiles({
         {company && (
           <CompanyDetails
             company={company}
-            sample={catalog.mode === 'sample'}
             open={open}
             historyUnavailable={historyUnavailable}
           />

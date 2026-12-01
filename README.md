@@ -1,33 +1,30 @@
 # Signal Desk
 
-A tray-first competitive intelligence workspace for HawkEye 360 strategy and business development. Signal Desk ships in **sample mode**: stories, scores and publisher attributions are fictional evaluation fixtures, not verified reporting.
-
-[Workspace preview](docs/screenshots/workspace.png) · [Tray inbox preview](docs/screenshots/inbox.png). These screenshots show the sample UI in a browser; the native tray adds OS materials where supported.
+A tray-first competitive intelligence workspace for HawkEye 360 strategy and business development. Signal Desk reads attributed public records about commercial RF analytics and adjacent Earth observation markets from the Signal Desk API.
 
 ## Profiles, records, and highlights
 
 - Open **Library → Competitors** for capabilities, incorporation details when verified, financial coverage, profile activity, and searchable captured records. **Publishers** shows each source’s website and records. A record also links back to its competitor and publisher.
 - Clicking a record opens a separate native reader with a single scroll area. Select text within a paragraph and choose **Save highlight**. Multiple quotes from the same record can be saved, including overlapping excerpts.
 - Open **Library → Highlights** to find saved quotes. Each quote opens in its own window to add a note, copy the quote, or return to its passage. If the underlying text changes, the saved quote remains in the scrapbook rather than being marked against unrelated text.
-- Every evaluation profile has a distinct mark; competitor profiles also have a profile-specific illustration, example incorporation data, and example financials. Fictional dates and figures are labeled. The Planet Labs registrant incorporation example links to its SEC filing.
-- On refresh, the workspace compares the incoming catalog with the last local snapshot and records changes to capabilities, financials, and profile details. History survives restart; sample and live history are separate. The first load establishes a baseline. In the Vite dev preview, open `/?view=competitor%3Aunseenlabs` and then add `&sampleRevision=2` to see a sample valuation change recorded. Refreshing the same revision does not add a duplicate.
+- Profile marks, images and financial figures come from the API. Financial and incorporation entries show their reported period and coverage.
+- On refresh, the workspace compares the incoming catalog with the last local snapshot and records changes to capabilities, financials, and profile details. History survives restart. The first load establishes a baseline, and a refresh of unchanged data adds no duplicate entry.
 
-## Evaluate locally
+## Run locally
 
 ### Connect to the Signal Desk API
 
 ```sh
-# Azure deployment (desktop development)
-VITE_SIGNAL_DESK_API_URL=azure npm run tauri -- dev
-
-# Real .NET API running in local sample mode
+# Override the default API origin (HTTPS, or loopback HTTP for development)
 VITE_SIGNAL_DESK_API_URL=http://localhost:5188 npm run dev
+
+# Read-only integration test against a local API
 SIGNAL_DESK_TEST_LOCAL_API=http://localhost:5188 npx vitest run src/api-integration.test.ts
 ```
 
-The Azure connection is opt-in; without `VITE_SIGNAL_DESK_API_URL`, Signal Desk uses its built-in sample catalog. To package a desktop build with Azure selected, set the same variable for `npm run tauri -- build`. It is a build-time origin selector, not a credential. Desktop builds permit the specified Azure origin; the local HTTP origin is permitted only in development.
+Signal Desk uses the deployed API by default. `VITE_SIGNAL_DESK_API_URL` selects a different origin at build or dev time. It is an origin selector, not a credential. Desktop builds permit the default Azure origin; the local HTTP origin is permitted only in development.
 
-The workspace and tray use `/v1/catalog`; separate readers load `/v1/signals/{id}`. **Settings → Intelligence source → Test API connection** checks `/health/ready`. Analysis uses the embedded OpenCode worker with BiFrost; API-supplied profile activity is authoritative. The desktop does not call administrative source, collection, or review endpoints. The Azure API currently reports `503 Hosted persistence not configured`, and the app reports that failure instead of substituting built-in fixtures.
+The workspace and tray use `/v1/catalog`; separate readers load `/v1/signals/{id}`. **Settings → Intelligence source → Test API connection** checks `/health/ready`. Analysis uses the embedded OpenCode worker with BiFrost; API-supplied profile activity is authoritative. The desktop does not call administrative source, collection, or review endpoints. If the API cannot provide its catalog, the app shows the error. It does not substitute other data.
 
 Use Node.js **24 LTS**, npm and a current stable Rust toolchain. Native builds also require the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
 
@@ -59,7 +56,7 @@ In a desktop build with the sidecar, open **Settings → BiFrost**, enter your o
 
 1. Launch from the menu bar or system tray. Scroll through ten signals, then click **More signals** or the window icon. Clicking a signal opens its detail in the workspace.
 2. Filter to **High importance**, search by competitor and order by company. Right-click a row to bookmark it, create a folder or move it into an existing one. Open a detail to save searchable tags and a note or quotation.
-3. Select a signal (or use its row menu → **Select for analysis**), then click **Analyze selection**. Generate a sample brief and download the HawkEye 360–branded document as Markdown or PDF. Both include the HawkEye mark and a chart of the selected signals by domain. Markdown embeds the images as data URLs; use PDF for Markdown viewers that block inline images. PDF, Word and PowerPoint exports of raw signals remain in the feed toolbar.
+3. Select a signal (or use its row menu → **Select for analysis**), then click **Analyze selection**. Generate a brief and download the HawkEye 360–branded document as Markdown or PDF. Both include the HawkEye mark and a chart of the selected signals by domain. Markdown embeds the images as data URLs; use PDF for Markdown viewers that block inline images. PDF, Word and PowerPoint exports of raw signals remain in the feed toolbar.
 4. From a record, selection or brief, open **Share**. Outlook opens a compose draft; long material is copied for paste. Slack copies the material and opens the configured workspace so you can pick a channel and paste. Neither integration posts automatically or attaches exported files.
 5. In an installed build, open **Settings → Desktop notifications**. Enable scheduled digest notifications and send a test. If you do not see it, use **Open system settings** on macOS or Windows and check the app’s notification permission and Focus or Do Not Disturb. Digests run at **8 AM, 11 AM and 4 PM** local time while the tray app is running. They do not wake a sleeping device or resume slots after five minutes. **Launch at sign-in** is optional.
 
@@ -85,8 +82,8 @@ The GitHub release must be public or its update feed must be accessible without 
 
 | Path | Responsibility |
 | --- | --- |
-| `src/data.ts`, `src/catalog.ts` | Entity types and an injected `IntelligenceSource`; the HTTP adapter maps `GET /v1/catalog` and `POST /v1/briefs`. A real feed can implement the same interface without editing the profile or reader views. |
-| `src/mock/` | Sample catalog, HTTP transport, media, and attribution. |
+| `src/data.ts`, `src/catalog.ts` | Entity types and the `IntelligenceSource` interface. The HTTP adapter maps `GET /v1/catalog`, `GET /v1/signals/{id}` and `POST /v1/briefs`. |
+| `src/api-transport.ts` | Validates API origins, paths and responses; reuses catalog ETags. |
 | `src/library/`, `src/highlights.ts` | Profile workspaces, the article and highlight readers, and quote anchoring. |
 | `src-tauri/src/entities.rs` | Native reader window creation and user-local quote persistence. |
 | `src/App.tsx`, `src/ui.tsx` | React workspace, inbox, and shadcn-style Radix primitives; decorative Magic UI-inspired orbital plate. |
@@ -95,7 +92,8 @@ The GitHub release must be public or its update feed must be accessible without 
 | `research/` | Embedded OpenCode SDK worker and a loopback inference smoke test. The worker uses an evidence tool in an agent session before drafting. |
 | `.github/workflows/desktop.yml` | Verification, build matrix and draft release. |
 
-Bookmarks, tags, settings and the latest brief stay in the webview's local storage. Native highlights and their notes stay in per-quote files under the user’s application data, with change events between windows. Browser previews use local storage for quotes. Notification deduplication uses a small user-local file. No remote application database or telemetry is integrated. Live inference uses an isolated temporary OpenCode workspace; review your provider's own data-handling terms before enabling it. Outlook and Slack use user-initiated handoffs, not tenant OAuth integrations. Letter tiles are fallbacks, not official logos; see [asset provenance](docs/brand-assets.md).
+Bookmarks, tags, settings and the latest brief stay in the webview's local storage. Native highlights and their notes stay in per-quote files under the user’s application data, with change events between windows. Browser previews use local storage for quotes. Notification deduplication uses a small user-local file. No remote application database or telemetry is integrated in the desktop app. Live inference uses an isolated temporary OpenCode workspace; review your provider's own data-handling terms before enabling it. Outlook and Slack use user-initiated handoffs, not tenant OAuth integrations. Letter tiles are fallbacks, not official logos; see [asset provenance](docs/brand-assets.md).
+
 ### Desktop controls
 
 **File → Quick Open** (`⌘/Ctrl+O`) searches records, competitor profiles, and publishers; an empty query shows recently opened signals first. Use the toolbar arrows or `⌘+[ / ]` (`Alt+Left / Right` on Windows and Linux) to go back and forward between workspace sections. Desktop record context menus use the OS menu, including the keyboard context-menu key. View zoom changes the actual webview scale and restores it separately for the workspace and readers. After exporting, **Show file** or **File → Show Last Export in File Manager** reveals the file just saved, without giving the frontend access to arbitrary filesystem paths.

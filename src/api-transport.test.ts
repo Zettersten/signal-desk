@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { apiTransport } from './api-transport'
 import { httpIntelligenceSource } from './catalog'
-import { mock } from './mock/fixtures'
+import { catalog, signal } from './test-helpers'
 
 describe('Signal Desk API transport', () => {
-  it('uses readiness to diagnose a catalog failure hidden by CORS without loading fixtures', async () => {
+  it('uses readiness to diagnose a catalog failure hidden by CORS', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -17,10 +17,10 @@ describe('Signal Desk API transport', () => {
     ])
   })
   it('uses the configured origin, reuses ETags, and handles 304', async () => {
-    const catalog = await (await mock.fetch('/v1/catalog')).json()
+    const body = catalog()
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(catalog, { headers: { ETag: '"v1"' } }))
+      .mockResolvedValueOnce(Response.json(body, { headers: { ETag: '"v1"' } }))
       .mockResolvedValueOnce(new Response(null, { status: 304 }))
     const source = httpIntelligenceSource(apiTransport('http://localhost:5188', fetcher))
     const first = await source.loadCatalog()
@@ -30,7 +30,7 @@ describe('Signal Desk API transport', () => {
     expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('If-None-Match')).toBe('"v1"')
   })
 
-  it('surfaces provider errors rather than returning sample data', async () => {
+  it('surfaces provider errors', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValue(Response.json({ title: 'Live AI is disabled.' }, { status: 503 }))
@@ -46,21 +46,21 @@ describe('Signal Desk API transport', () => {
   })
 
   it('uses readiness and record endpoints without loading the catalog, and handles 404 and 503', async () => {
-    const { records } = await (await mock.fetch('/v1/catalog')).json()
+    const record = signal()
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ title: 'Hosted persistence not configured.' }, { status: 503 }))
-      .mockResolvedValueOnce(Response.json(records[0]))
+      .mockResolvedValueOnce(Response.json(record))
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
     const source = httpIntelligenceSource(apiTransport('http://localhost:5188', fetcher))
     expect(source.connection?.maxBriefRecords).toBe(20)
     await expect(source.checkConnection?.()).rejects.toThrow('Hosted persistence not configured. (HTTP 503)')
-    await expect(source.loadRecord?.(records[0].id)).resolves.toEqual(records[0])
+    await expect(source.loadRecord?.(record.id)).resolves.toEqual(record)
     await expect(source.loadRecord?.('missing')).resolves.toBeNull()
     await expect(source.loadRecord?.('../private')).resolves.toBeNull()
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
       '/health/ready',
-      `/v1/signals/${records[0].id}`,
+      `/v1/signals/${record.id}`,
       '/v1/signals/missing',
     ])
     await expect(
@@ -68,15 +68,15 @@ describe('Signal Desk API transport', () => {
     ).rejects.toThrow('Unknown intelligence API path')
   })
 
-  it('resolves API media URLs and rejects missing linked profiles', async () => {
-    const catalog = await (await mock.fetch('/v1/catalog')).json()
-    catalog.competitors[0].image.src = '/media/profile-placeholder.svg'
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(catalog))
+  it('resolves API media URLs and rejects catalogs with unlinked records', async () => {
+    const body = catalog()
+    body.competitors[0].image.src = '/media/profile-placeholder.svg'
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(body))
     const source = httpIntelligenceSource(apiTransport('http://localhost:5188', fetcher))
     expect((await source.loadCatalog()).competitors[0].image.src).toBe(
       'http://localhost:5188/media/profile-placeholder.svg',
     )
-    fetcher.mockResolvedValueOnce(Response.json({ ...catalog, publishers: [] }))
+    fetcher.mockResolvedValueOnce(Response.json({ ...body, publishers: [] }))
     await expect(source.loadCatalog()).rejects.toThrow('incompatible catalog')
   })
 })

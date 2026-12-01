@@ -80,7 +80,7 @@ export function apiTransport(
 function validateCatalog(catalog: Catalog) {
   if (
     !catalog ||
-    !['sample', 'live'].includes(catalog.mode) ||
+    catalog.mode !== 'live' ||
     !Array.isArray(catalog.records) ||
     !Array.isArray(catalog.competitors) ||
     !Array.isArray(catalog.publishers) ||

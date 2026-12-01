@@ -46,7 +46,6 @@ export function createAnalysisDocument(draft: Brief, records: Signal[]): Analysi
       `![HawkEye 360 mark](${brand})`,
       `**HawkEye 360 / Signal Desk**`,
       `# ${literal(draft.title)}`,
-      ...(records.some((r) => r.sample) ? ['> Contains sample evidence. Not verified reporting.'] : []),
       `![Selected signals by domain](${evidenceGraphic(records)})`,
       body,
       '## Selected signal records',

@@ -4059,6 +4059,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "window-vibrancy",
 ]
 
 [[package]]

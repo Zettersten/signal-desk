@@ -2,6 +2,7 @@ mod bifrost;
 mod desktop_menu;
 mod entities;
 mod updates;
+mod window_design;
 
 use chrono::{Local, Timelike};
 use serde::Deserialize;
@@ -478,9 +479,11 @@ pub fn run() {
     };
     let app = builder
         .manage(desktop_menu::LastExport::default())
+        .manage(window_design::Materials::default())
         .invoke_handler(tauri::generate_handler![
             open_workspace,
             hide_inbox,
+            window_design::window_material,
             test_notification,
             open_notification_settings,
             digest_preference,
@@ -501,6 +504,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             desktop_menu::install(app)?;
+            let declared = app.webview_windows();
+            for window in declared.values() {
+                window_design::apply_material(window);
+            }
             #[cfg(not(target_os = "macos"))]
             if let Some(inbox) = app.get_webview_window("inbox") {
                 let _ = inbox.remove_menu();

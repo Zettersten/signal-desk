@@ -3,7 +3,7 @@ import { ArrowUpRight, Bookmark, Clipboard, Highlighter, Quote, Search, Trash2 }
 import { listen } from '@tauri-apps/api/event'
 import { exportBrief, signalBrief } from '../export'
 import { useIntelligence } from '../catalog'
-import type { Signal } from '../data'
+import type { Competitor, Publisher, Signal } from '../data'
 import {
   excerptFromOffsets,
   paragraphSegments,
@@ -14,16 +14,17 @@ import {
   type Highlight,
 } from '../highlights'
 import { useLocal, type RecordNotes } from '../local'
-import { copyText, desktop, macOS, openDetail, openWorkspace, setReaderTitle } from '../native'
+import { copyText, desktop, openDetail, openWorkspace, setReaderTitle } from '../native'
 import { TitleBar } from '../TitleBar'
 import { handleListNavigation } from '../desktop-keys'
+import { recordJson } from '../record-json'
 import { RowMenu } from '../ui'
-import { WebsiteButton } from './Profiles'
+import { EntityMark, WebsiteButton } from './Profiles'
 
 function ReaderFrame({ className, children }: { className: string; children: ReactNode }) {
   return (
     <div className="reader-frame">
-      {desktop && !macOS && <TitleBar />}
+      {desktop && <TitleBar />}
       <main className={className}>{children}</main>
     </div>
   )
@@ -173,6 +174,50 @@ export function RecordWindow({ id, quoteId }: { id: string; quoteId?: string }) 
   const [record, setRecord] = useState<Signal | null>()
   const [error, setError] = useState('')
   const [target, setTarget] = useState(quoteId)
+  // undefined = loading, null = not in the catalog
+  const [competitor, setCompetitor] = useState<Competitor | null | undefined>(undefined)
+  const competitorId = record?.competitorId
+  useEffect(() => {
+    if (!competitorId) return
+    const abort = new AbortController()
+    void source
+      .loadCatalog(abort.signal)
+      .then((catalog) => {
+        if (!abort.signal.aborted)
+          setCompetitor(catalog.competitors.find((company) => company.id === competitorId) ?? null)
+      })
+      .catch(() => setCompetitor(null))
+    return () => abort.abort()
+  }, [source, competitorId])
+  const [publisher, setPublisher] = useState<Publisher | null | undefined>(undefined)
+  const publisherId = record?.publisherId
+  useEffect(() => {
+    if (!publisherId) return
+    const abort = new AbortController()
+    void source
+      .loadCatalog(abort.signal)
+      .then((catalog) => {
+        if (!abort.signal.aborted)
+          setPublisher(catalog.publishers.find((item) => item.id === publisherId) ?? null)
+      })
+      .catch(() => setPublisher(null))
+    return () => abort.abort()
+  }, [source, publisherId])
+  // undefined = loading, null = no summary available
+  const [summary, setSummary] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    const abort = new AbortController()
+    setSummary(undefined)
+    void source
+      .loadSummary(id, abort.signal)
+      .then((text) => {
+        if (!abort.signal.aborted) setSummary(text)
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setSummary(null)
+      })
+    return () => abort.abort()
+  }, [source, id])
   useEffect(() => {
     const abort = new AbortController()
     setError('')
@@ -215,7 +260,13 @@ export function RecordWindow({ id, quoteId }: { id: string; quoteId?: string }) 
           {error}
         </p>
       ) : record ? (
-        <Article record={record} target={target} />
+        <Article
+          record={record}
+          target={target}
+          competitor={competitor}
+          publisher={publisher}
+          summary={summary}
+        />
       ) : (
         <p className="library-empty" role="status">
           {record === null ? 'This record is not in the catalog.' : 'Loading record…'}
@@ -225,7 +276,19 @@ export function RecordWindow({ id, quoteId }: { id: string; quoteId?: string }) 
   )
 }
 
-function Article({ record, target }: { record: Signal; target?: string }) {
+function Article({
+  record,
+  target,
+  competitor,
+  publisher,
+  summary,
+}: {
+  record: Signal
+  target?: string
+  competitor: Competitor | null | undefined
+  publisher: Publisher | null | undefined
+  summary: string | null | undefined
+}) {
   const { entries, error, loading } = useHighlights()
   const saved = entries.filter((h) => h.recordId === record.id)
   const [notes, setNotes] = useLocal<RecordNotes>('signal.notes', {})
@@ -308,7 +371,18 @@ function Article({ record, target }: { record: Signal; target?: string }) {
   return (
     <>
       <div className="reader-tools">
-        <span>Record</span>
+        <p className="reader-tools-title">{record.title}</p>
+        <button
+          className="button"
+          onClick={() =>
+            void copyText(JSON.stringify(recordJson(record, { competitor, publisher, summary: summary ?? undefined }), null, 2))
+              .then(() => setFeedback('Record JSON copied.'))
+              .catch(() => setFeedback('Could not copy the record.'))
+          }
+        >
+          <Clipboard size={15} />
+          Copy JSON
+        </button>
         <button
           className="button"
           aria-pressed={!!note?.saved}
@@ -336,134 +410,204 @@ function Article({ record, target }: { record: Signal; target?: string }) {
           {saving ? 'Saving…' : 'Add to Highlights'}
         </button>
       </div>
-      <article className="reader-paper">
-        <header>
-          <div className="article-meta">
-            <span className="category">{record.category}</span>
-            {record.sample && <span>Sample record</span>}
-          </div>
-          <h1>{record.title}</h1>
-          <div className="article-byline">
+      <div className="reader-layout">
+        <article className="reader-paper">
+          {record.image ? (
+            <figure className="reader-hero">
+              <img src={record.image.src} alt={record.image.alt} />
+              <figcaption>{record.image.caption}</figcaption>
+            </figure>
+          ) : (
+            <div className="reader-hero reader-hero-empty">No hero image for this record</div>
+          )}
+          <header>
+            <div className="article-meta">
+              <span className="category">{record.category}</span>
+            </div>
+            <h1>{record.title}</h1>
+            <div className="article-byline">
+              <button
+                className="library-link"
+                onClick={() =>
+                  doAction(
+                    openWorkspace(`publisher:${record.publisherId}`),
+                    'Could not open publisher profile.',
+                  )
+                }
+              >
+                {record.publisher} <ArrowUpRight size={13} />
+              </button>
+              <time dateTime={record.publishedAt}>{record.publishedAt.slice(0, 10)}</time>
+              <span>{record.importance}% importance</span>
+            </div>
+          </header>
+          {summary && (
+            <section className="reader-summary" aria-labelledby="reader-summary-heading">
+              <h2 id="reader-summary-heading">Summary</h2>
+              <p>{summary}</p>
+            </section>
+          )}
+          <RowMenu
+            actions={
+              selected
+                ? [
+                    { label: 'Add to Highlights', disabled: saving, run: () => void capture(selected) },
+                    {
+                      label: 'Copy Selected Text',
+                      run: () => doAction(copyText(selected.quote), 'Could not copy the selection.'),
+                    },
+                  ]
+                : []
+            }
+          >
+            <div className="article-body" ref={prose}>
+              {record.paragraphs.map((paragraph) => {
+                const seen = new Set<string>()
+                return (
+                  <p key={paragraph.id} data-paragraph={paragraph.id}>
+                    {paragraphSegments(paragraph, saved).map((segment) => {
+                      const anchors = segment.highlights.filter((id) => !seen.has(id))
+                      anchors.forEach((id) => seen.add(id))
+                      return segment.highlights.length ? (
+                        <mark
+                          key={segment.start}
+                          className={target && segment.highlights.includes(target) ? 'target-quote' : ''}
+                        >
+                          {anchors.map((id) => (
+                            <span key={id} id={`quote-${id}`} className="quote-anchor" />
+                          ))}
+                          {segment.text}
+                        </mark>
+                      ) : (
+                        <span key={segment.start}>{segment.text}</span>
+                      )
+                    })}
+                  </p>
+                )
+              })}
+            </div>
+          </RowMenu>
+          <p className="reader-tip">
+            Select text within one paragraph, then right-click to add it to Highlights.
+          </p>
+          {target &&
+            !loading &&
+            !record.paragraphs.some((paragraph) =>
+              paragraphSegments(paragraph, saved).some((segment) => segment.highlights.includes(target)),
+            ) && (
+              <p className="reader-tip" role="status">
+                The saved passage could not be matched to this version of the article. The original quote is
+                still in Highlights.
+              </p>
+            )}
+          {(feedback || error) && (
+            <p className="reader-tip" role="status">
+              {feedback || error}
+            </p>
+          )}
+          <div className="article-links">
             <button
-              className="library-link"
+              className="button"
               onClick={() =>
                 doAction(
-                  openWorkspace(`publisher:${record.publisherId}`),
-                  'Could not open publisher profile.',
+                  openWorkspace(`competitor:${record.competitorId}`),
+                  'Could not open competitor profile.',
                 )
               }
             >
-              {record.publisher} <ArrowUpRight size={13} />
+              {record.company} <ArrowUpRight size={14} />
             </button>
-            <time dateTime={record.publishedAt}>{record.publishedAt.slice(0, 10)}</time>
-            <span>{record.importance}% importance</span>
+            <button
+              className="button"
+              onClick={() => doAction(openWorkspace('Highlights'), 'Could not open Highlights.')}
+            >
+              Highlights <ArrowUpRight size={14} />
+            </button>
+            {record.url && <WebsiteButton url={record.url} text="Original source" />}
           </div>
-        </header>
-        <RowMenu
-          actions={
-            selected
-              ? [
-                  { label: 'Add to Highlights', disabled: saving, run: () => void capture(selected) },
-                  {
-                    label: 'Copy Selected Text',
-                    run: () => doAction(copyText(selected.quote), 'Could not copy the selection.'),
-                  },
+          <label className="reader-field">
+            Record tags
+            <input
+              defaultValue={note?.tags?.join(', ')}
+              maxLength={300}
+              placeholder="Comma-separated tags"
+              onChange={(e) => {
+                const tags = [
+                  ...new Set(
+                    e.currentTarget.value
+                      .split(',')
+                      .map((t) => t.trim())
+                      .filter(Boolean),
+                  ),
                 ]
-              : []
-          }
-        >
-          <div className="article-body" ref={prose}>
-            {record.paragraphs.map((paragraph) => {
-              const seen = new Set<string>()
-              return (
-                <p key={paragraph.id} data-paragraph={paragraph.id}>
-                  {paragraphSegments(paragraph, saved).map((segment) => {
-                    const anchors = segment.highlights.filter((id) => !seen.has(id))
-                    anchors.forEach((id) => seen.add(id))
-                    return segment.highlights.length ? (
-                      <mark
-                        key={segment.start}
-                        className={target && segment.highlights.includes(target) ? 'target-quote' : ''}
-                      >
-                        {anchors.map((id) => (
-                          <span key={id} id={`quote-${id}`} className="quote-anchor" />
-                        ))}
-                        {segment.text}
-                      </mark>
-                    ) : (
-                      <span key={segment.start}>{segment.text}</span>
-                    )
-                  })}
-                </p>
-              )
-            })}
-          </div>
-        </RowMenu>
-        <p className="reader-tip">
-          Select text within one paragraph, then right-click to add it to Highlights.
-        </p>
-        {target &&
-          !loading &&
-          !record.paragraphs.some((paragraph) =>
-            paragraphSegments(paragraph, saved).some((segment) => segment.highlights.includes(target)),
-          ) && (
-            <p className="reader-tip" role="status">
-              The saved passage could not be matched to this version of the article. The original quote is
-              still in Highlights.
-            </p>
+                setNotes((old) => ({ ...old, [record.id]: { ...old[record.id], tags } }))
+              }}
+            />
+          </label>
+          {note?.highlight && (
+            <details className="legacy-note">
+              <summary>Note saved in an earlier version</summary>
+              <p>{note.highlight}</p>
+            </details>
           )}
-        {(feedback || error) && (
-          <p className="reader-tip" role="status">
-            {feedback || error}
-          </p>
-        )}
-        <div className="article-links">
-          <button
-            className="button"
-            onClick={() =>
-              doAction(
-                openWorkspace(`competitor:${record.competitorId}`),
-                'Could not open competitor profile.',
-              )
-            }
-          >
-            {record.company} <ArrowUpRight size={14} />
-          </button>
-          <button
-            className="button"
-            onClick={() => doAction(openWorkspace('Highlights'), 'Could not open Highlights.')}
-          >
-            Highlights <ArrowUpRight size={14} />
-          </button>
-          {record.url && <WebsiteButton url={record.url} text="Original source" />}
+        </article>
+        <div className="reader-side" aria-busy={competitor === undefined || publisher === undefined}>
+          {competitor === undefined ? (
+            <SkeletonCard label="Competitor" />
+          ) : (
+            competitor && (
+              <aside className="reader-card" aria-label="Competitor">
+                <EntityMark entity={competitor} />
+                <h2>{competitor.name}</h2>
+                <p>{competitor.overview}</p>
+                <button
+                  className="button"
+                  onClick={() =>
+                    doAction(
+                      openWorkspace(`competitor:${competitor.id}`),
+                      'Could not open competitor profile.',
+                    )
+                  }
+                >
+                  Open competitor profile <ArrowUpRight size={14} />
+                </button>
+              </aside>
+            )
+          )}
+          {publisher === undefined ? (
+            <SkeletonCard label="Publisher" />
+          ) : (
+            publisher && (
+              <aside className="reader-card" aria-label="Publisher">
+                <EntityMark entity={publisher} />
+                <h2>{publisher.name}</h2>
+                <button
+                  className="button"
+                  onClick={() =>
+                    doAction(openWorkspace(`publisher:${publisher.id}`), 'Could not open publisher profile.')
+                  }
+                >
+                  Open publisher profile <ArrowUpRight size={14} />
+                </button>
+                {publisher.website && <WebsiteButton url={publisher.website} text="Publisher website" />}
+              </aside>
+            )
+          )}
         </div>
-        <label className="reader-field">
-          Record tags
-          <input
-            defaultValue={note?.tags?.join(', ')}
-            maxLength={300}
-            placeholder="Comma-separated tags"
-            onChange={(e) => {
-              const tags = [
-                ...new Set(
-                  e.currentTarget.value
-                    .split(',')
-                    .map((t) => t.trim())
-                    .filter(Boolean),
-                ),
-              ]
-              setNotes((old) => ({ ...old, [record.id]: { ...old[record.id], tags } }))
-            }}
-          />
-        </label>
-        {note?.highlight && (
-          <details className="legacy-note">
-            <summary>Note saved in an earlier version</summary>
-            <p>{note.highlight}</p>
-          </details>
-        )}
-      </article>
+      </div>
     </>
+  )
+}
+
+function SkeletonCard({ label }: { label: string }) {
+  return (
+    <div className="reader-card skeleton-card" aria-hidden="true">
+      <span className="sr-only">Loading {label.toLowerCase()}</span>
+      <span className="skeleton skeleton-mark" />
+      <span className="skeleton skeleton-line skeleton-line-title" />
+      <span className="skeleton skeleton-line" />
+      <span className="skeleton skeleton-line skeleton-line-short" />
+    </div>
   )
 }
 
