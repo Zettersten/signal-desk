@@ -2,7 +2,7 @@ name: Desktop evaluation and release
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'qa/**']
     tags: ['v*']
   workflow_dispatch:
 
@@ -36,6 +36,10 @@ jobs:
           - { runner: ubuntu-26.04, target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-26.04-arm, target: aarch64-unknown-linux-gnu }
     runs-on: ${{ matrix.runner }}
+    environment: ${{ matrix.target == 'x86_64-pc-windows-msvc' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/qa/windows-signing') && 'windows-signing' || null }}
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
@@ -75,6 +79,28 @@ jobs:
           if [ "$RUNNER_PLATFORM" = "Windows" ]; then sidecar="$sidecar.exe"; fi
           "./$sidecar" --self-test
           bun research/smoke.ts "$sidecar"
+      - uses: actions/setup-dotnet@v5
+        if: runner.os == 'Windows' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/qa/windows-signing')
+        with:
+          dotnet-version: '8.0.x'
+      - uses: azure/login@v2
+        if: runner.os == 'Windows' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/qa/windows-signing')
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Prepare Authenticode signing tools
+        if: runner.os == 'Windows' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/qa/windows-signing')
+        shell: pwsh
+        env:
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: ./scripts/setup-windows-signing.ps1
+      - name: Authenticode-sign the Windows worker
+        if: runner.os == 'Windows' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/qa/windows-signing')
+        shell: pwsh
+        run: ./scripts/windows-sign.ps1 src-tauri/binaries/signal-research-x86_64-pc-windows-msvc.exe
       - name: Build desktop bundle
         shell: bash
         env:
@@ -100,6 +126,14 @@ jobs:
             args+=(--config src-tauri/.linux-worker.json --verbose)
           else
             args+=(--config src-tauri/with-research.json)
+          fi
+          if [ "$RUNNER_OS" = Windows ] && { [ "$SIGNED_RELEASE" = true ] || [ "$GITHUB_REF" = refs/heads/qa/windows-signing ]; }; then
+            test -f src-tauri/.windows-signing.json
+            args+=(--config src-tauri/.windows-signing.json)
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            node scripts/release.mjs macos-config src-tauri/.macos-signing.json
+            args+=(--config src-tauri/.macos-signing.json)
           fi
           stage=()
           if [ "$SIGNED_RELEASE" = true ]; then
@@ -135,6 +169,59 @@ jobs:
           images=("$GITHUB_WORKSPACE"/staged/*.AppImage)
           test "${#images[@]}" -eq 1
           dbus-run-session -- xvfb-run -a timeout 60s "${images[0]}" --appimage-extract-and-run --startup-smoke
+      - name: Smoke-test the macOS app bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          SIGNED_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          images=(staged/*.dmg)
+          test "${#images[@]}" -eq 1 && test -f "${images[0]}"
+          qa=$(mktemp -d "$RUNNER_TEMP/signal-mac.XXXXXX")
+          mkdir "$qa/mount"
+          hdiutil attach "${images[0]}" -readonly -nobrowse -mountpoint "$qa/mount"
+          trap 'hdiutil detach "$qa/mount" >/dev/null' EXIT
+          ditto "$qa/mount/Signal Desk.app" "$qa/Signal Desk.app"
+          codesign --verify --deep --strict --verbose=2 "$qa/Signal Desk.app"
+          if [ "$SIGNED_RELEASE" = true ]; then
+            xcrun stapler validate "$qa/Signal Desk.app"
+            spctl --assess --type execute --verbose=4 "$qa/Signal Desk.app"
+            archives=(staged/*.app.tar.gz)
+            test "${#archives[@]}" -eq 1
+            mkdir "$qa/update"
+            tar -xzf "${archives[0]}" -C "$qa/update"
+            codesign --verify --deep --strict --verbose=2 "$qa/update/Signal Desk.app"
+            xcrun stapler validate "$qa/update/Signal Desk.app"
+            spctl --assess --type execute --verbose=4 "$qa/update/Signal Desk.app"
+          fi
+          worker="$qa/Signal Desk.app/Contents/MacOS/signal-research"
+          codesign --verify --strict --verbose=2 "$worker"
+          "$worker" --self-test
+          bun research/smoke.ts "$worker"
+          executable="$qa/Signal Desk.app/Contents/MacOS/signal-desk"
+          python3 -c 'import subprocess, sys; subprocess.run([sys.argv[1], "--startup-smoke"], timeout=60, check=True)' "$executable"
+      - name: Smoke-test the installed Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = @(Get-ChildItem staged -Filter *.exe)
+          if ($installer.Count -ne 1) { throw 'Expected one Windows installer' }
+          function Confirm-Publisher($path) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Nenvy LLC') { throw "Invalid Nenvy LLC signature: $path ($($sig.Status))" }
+          }
+          $signingExpected = $env:GITHUB_REF.StartsWith('refs/tags/v') -or $env:GITHUB_REF -eq 'refs/heads/qa/windows-signing'
+          if ($signingExpected) { Confirm-Publisher $installer[0].FullName }
+          $destination = Join-Path $env:LOCALAPPDATA 'SignalDeskSmoke'
+          $install = Start-Process $installer[0].FullName -ArgumentList "/S /D=$destination" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $exe = Join-Path $destination 'signal-desk.exe'
+          if ($signingExpected) { Confirm-Publisher $exe; Confirm-Publisher (Join-Path $destination 'signal-research.exe') }
+          $env:SIGNAL_DESK_SMOKE_REPORT = Join-Path $env:RUNNER_TEMP 'signal-desk-startup.txt'
+          $app = Start-Process $exe -ArgumentList '--startup-smoke' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Installed Signal Desk did not exit after its startup test' }
+          if (Test-Path $env:SIGNAL_DESK_SMOKE_REPORT) { Get-Content $env:SIGNAL_DESK_SMOKE_REPORT } else { throw "No startup report; app exited with $($app.ExitCode)" }
+          if ($app.ExitCode -ne 0) { throw "Installed Signal Desk exited with $($app.ExitCode)" }
       - uses: actions/upload-artifact@v7
         with:
           name: signal-desk-${{ matrix.target }}

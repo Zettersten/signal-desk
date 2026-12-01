@@ -24,25 +24,41 @@ const server = Bun.serve({
       tools?: { function?: { name?: string } }[]
     }
     assert.equal(body.model, 'signal-test')
-    assert(
-      !body.tools?.length || body.tool_choice === 'none',
-      `Unexpected tools: ${body.tools?.map((tool) => tool.function?.name).join(', ')}`,
-    )
-    assert(JSON.stringify(body.messages).includes('Evaluation evidence'))
+    const messages = JSON.stringify(body.messages)
+    const evidenceTool = body.tools?.find((tool) => tool.function?.name === 'signal_desk_evidence')
+    const isTitle = !messages.includes('signal_desk_evidence') && !messages.includes('Evaluation evidence')
+    const toolCall = !isTitle && !messages.includes('Evaluation evidence')
+    if (toolCall)
+      assert(evidenceTool, `Expected the selected-evidence tool, saw ${JSON.stringify(body.tools)}`)
+    assert((body.tools ?? []).every((tool) => tool.function?.name === 'signal_desk_evidence'))
+    if (evidenceTool) assert.notEqual(body.tool_choice, 'none')
     calls++
     const content = 'Evidence review: verify commercial developments at the primary source [s1] [s2].'
     const core = { id: 'fixture', created: 100, model: 'signal-test' }
+    const call = {
+      id: 'call_evidence',
+      type: 'function',
+      function: { name: 'signal_desk_evidence', arguments: '{}' },
+    }
     if (!body.stream)
       return Response.json({
         ...core,
         object: 'chat.completion',
-        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        choices: [
+          {
+            index: 0,
+            message: toolCall
+              ? { role: 'assistant', content: null, tool_calls: [call] }
+              : { role: 'assistant', content },
+            finish_reason: toolCall ? 'tool_calls' : 'stop',
+          },
+        ],
         usage: { prompt_tokens: 20, completion_tokens: 14, total_tokens: 34 },
       })
     const chunk = (delta: object, finish_reason: string | null) =>
       `data: ${JSON.stringify({ ...core, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }] })}\n\n`
     return new Response(
-      `${chunk({ role: 'assistant', content }, null)}${chunk({}, 'stop')}data: [DONE]\n\n`,
+      `${chunk(toolCall ? { role: 'assistant', tool_calls: [{ index: 0, ...call }] } : { role: 'assistant', content }, null)}${chunk({}, toolCall ? 'tool_calls' : 'stop')}data: [DONE]\n\n`,
       { headers: { 'Content-Type': 'text/event-stream' } },
     )
   },
@@ -76,7 +92,7 @@ try {
   const brief = JSON.parse(await readFile(resultFile, 'utf8')) as { title: string; text: string }
   assert.equal(brief.title, 'Competitive landscape brief')
   assert(brief.text.includes('Evidence review'))
-  assert.equal(calls, 2, 'Strategic brief should audit evidence before drafting')
+  assert(calls >= 2, 'Strategic brief should retrieve evidence before drafting')
   console.log('Embedded OpenCode verified against the loopback inference fixture.')
 } finally {
   await server.stop(true)

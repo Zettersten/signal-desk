@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
-import { linuxWorkerConfig, makeManifest, stageBundles, targets, updaterConfig } from './release.mjs'
+import {
+  linuxWorkerConfig,
+  macosConfig,
+  makeManifest,
+  stageBundles,
+  targets,
+  updaterConfig,
+} from './release.mjs'
 
 const repo = 'Zettersten/signal-desk'
 const version = '1.2.3'
@@ -37,6 +44,32 @@ test('ships the Linux worker as an opaque resource rather than a relocatable exe
     bundle: { resources: { 'binaries/signal-research-aarch64-unknown-linux-gnu.gz': 'signal-research.gz' } },
   })
   assert.throws(() => linuxWorkerConfig('aarch64-apple-darwin'), /Unsupported Linux worker target/)
+})
+
+test('macOS evaluation bundles are sealed and releases require signing and notarization credentials', () => {
+  const env = {
+    APPLE_CERTIFICATE: 'certificate',
+    APPLE_CERTIFICATE_PASSWORD: 'certificate-password',
+    APPLE_SIGNING_IDENTITY: 'Developer ID Application: Example (TEAMID)',
+    APPLE_ID: 'release@example.com',
+    APPLE_PASSWORD: 'app-specific-password',
+    APPLE_TEAM_ID: 'TEAMID',
+  }
+  assert.deepEqual(macosConfig(false, {}), {
+    bundle: { macOS: { signingIdentity: '-', hardenedRuntime: true } },
+  })
+  assert.deepEqual(macosConfig(true, env), {
+    bundle: { macOS: { signingIdentity: env.APPLE_SIGNING_IDENTITY, hardenedRuntime: true } },
+  })
+  for (const name of Object.keys(env)) {
+    assert.throws(() => macosConfig(true, { ...env, [name]: '' }), new RegExp(name))
+  }
+  for (const identity of ['-', 'Apple Development: Example (TEAMID)']) {
+    assert.throws(
+      () => macosConfig(true, { ...env, APPLE_SIGNING_IDENTITY: identity }),
+      /Developer ID Application/,
+    )
+  }
 })
 
 test('stages the right asset and signature for every platform and rejects incomplete or mismatched releases', () => {
